@@ -304,3 +304,34 @@ test('upgrade: phase-1 projects are moved to the admin account without losing ve
   assert.equal((await a.get('/api/projects/oldp/versions/1')).data, '<!DOCTYPE html><html>old</html>');
   assert.ok(s.app.auth.security(10, 'legacy_projects_migrated').length === 1);
 });
+
+test('owner admin from ADMIN_EMAIL: created; an existing regular account is promoted and gets ADMIN_PASSWORD; an admin keeps their own password unless ADMIN_RESET_PASSWORD=1', async () => {
+  const path = require('node:path');
+  const { createApp } = require('../src/app');
+  const { tmpDir } = require('./helpers');
+  const { Client } = require('./client');
+  const dataDir = tmpDir();
+  const boot = async (env, bootstrapAdmin) => {
+    const app = createApp({ models: [], dataDir, webDir: path.resolve(__dirname, '..', '..', 'web'), env, healthLoop: false, billingSweep: false, bootstrapAdmin });
+    await app.ready; await new Promise((r) => app.server.listen(0, '127.0.0.1', r));
+    return { app, c: () => new Client(`http://127.0.0.1:${app.server.address().port}`) };
+  };
+  // dummy test passwords only
+  let s = await boot({}, { email: 'first@x.test', password: 'TestFirst111', name: 'First' });
+  let u = s.c(); await u.signup('owner@x.test', 'TestUser222', 'Owner');
+  assert.equal((await u.get('/api/admin/overview')).status, 403, 'regular user at first');
+  await s.app.close();
+  s = await boot({}, { email: 'Owner@X.test', password: 'TestOwner333', name: 'Owner' });
+  u = s.c();
+  assert.equal((await u.post('/api/auth/login', { email: 'owner@x.test', password: 'TestUser222' })).status, 401, 'old password replaced');
+  assert.equal((await u.post('/api/auth/login', { email: 'owner@x.test', password: 'TestOwner333' })).status, 200);
+  assert.equal((await u.get('/api/admin/overview')).status, 200, 'promoted to administrator');
+  await s.app.close();
+  s = await boot({}, { email: 'owner@x.test', password: 'TestOther444' });
+  assert.equal((await s.c().post('/api/auth/login', { email: 'owner@x.test', password: 'TestOwner333' })).status, 200, 'an admin keeps their password on restart');
+  assert.deepEqual(s.app.auth.listUsers('').filter((x) => x.role === 'admin').map((x) => x.email).sort(), ['first@x.test', 'owner@x.test']);
+  await s.app.close();
+  s = await boot({ ADMIN_RESET_PASSWORD: '1' }, { email: 'owner@x.test', password: 'TestReset555' });
+  assert.equal((await s.c().post('/api/auth/login', { email: 'owner@x.test', password: 'TestReset555' })).status, 200, 'ADMIN_RESET_PASSWORD=1 resets it');
+  await s.app.close();
+});

@@ -150,3 +150,39 @@ test('reminder before expiry and expiry: emails once, limits fall back, building
     assert.equal((await u.get('/api/subscription')).data.history[0].status, 'expired');
   } finally { await s.close(); }
 });
+
+test('starting plans: created once from config/plans_seed.json with the 48-hour trial; trial once per account; settings applied', async () => {
+  const fs = require('node:fs');
+  const seed = JSON.parse(fs.readFileSync(path.resolve(__dirname, '..', 'config', 'plans_seed.json'), 'utf8'));
+  const dataDir = tmpDir();
+  const boot = async () => {
+    const app = createApp({ models: [], dataDir, webDir: path.resolve(__dirname, '..', '..', 'web'), env: {}, healthLoop: false, billingSweep: false, plansSeed: seed, bootstrapAdmin: { ...ADMIN, name: 'Admin' }, mailer: { send: async () => ({}) } });
+    await app.ready; await new Promise((r) => app.server.listen(0, '127.0.0.1', r));
+    return { app, client: () => new Client(`http://127.0.0.1:${app.server.address().port}`) };
+  };
+  let s = await boot();
+  try {
+    const plans = s.app.billing.plans();
+    assert.deepEqual(plans.map((p) => [p.name, p.price, p.periodDays]), [['تجريبية 48 ساعة', 0, 2], ['الأساسية', 19, 30], ['المتقدمة', 49, 30], ['الاحترافية', 99, 30]]);
+    assert.equal(s.app.billing.settings().requireSubscription, true);
+    // AI cost stays under the price (about 8 USD per million tokens, 3.75 SAR per USD)
+    for (const p of plans.filter((x) => x.price > 0)) assert.ok(p.limits.tokensPerMonth / 1e6 * 8 * 3.75 <= p.price * 0.7, `${p.name} cost margin`);
+    // a new user: no build without a plan, then the trial starts at once for 48 hours
+    const u = s.client(); await u.signup('trial@x.test', 'Trial12345', 't');
+    assert.equal((await u.post('/api/build', { project: { id: 't1' }, request: 'x' })).status, 402);
+    const trial = plans[0];
+    let r = await u.post('/api/subscriptions', { planId: trial.id });
+    assert.equal(r.data.status, 'active'); assert.equal(r.data.daysLeft, 2);
+    assert.equal(Math.round((r.data.expires - Date.now()) / 3600000), 48);
+    // only once per account
+    s.app.billing.endActive((await u.get('/api/me')).data.user.id);
+    r = await u.post('/api/subscriptions', { planId: trial.id });
+    assert.equal(r.status, 409); assert.equal(r.data.code, 'trial_used');
+    // the admin changes a price; a restart does not bring the seed back or duplicate plans
+    const a = await new Client(s.client().base); await a.post('/api/auth/login', ADMIN);
+    await a.req('PUT', `/api/admin/plans/${plans[1].id}`, { price: 25 });
+    await s.app.close();
+    s = await boot();
+    assert.equal(s.app.billing.plans().length, 4); assert.equal(s.app.billing.plans()[1].price, 25);
+  } finally { await s.app.close(); }
+});

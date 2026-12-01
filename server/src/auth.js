@@ -101,6 +101,30 @@ class Auth {
   get(id) { return this.pub(this.row(id)); }
   count() { return this.db.prepare('SELECT COUNT(*) n FROM users').get().n; }
 
+  /**
+   * The owner's account from the server settings (ADMIN_EMAIL / ADMIN_PASSWORD) is always an active administrator.
+   * - missing: it is created as an administrator;
+   * - exists as a regular or disabled account: it becomes an active administrator and gets ADMIN_PASSWORD;
+   * - already an administrator: its own password is kept, unless resetPassword (ADMIN_RESET_PASSWORD=1).
+   * Whoever can change the server's settings owns the platform, so this grants nothing new.
+   */
+  async ensureOwnerAdmin({ email, password, name = 'Admin', resetPassword = false }) {
+    email = String(email || '').trim().toLowerCase();
+    const u = this.db.prepare('SELECT * FROM users WHERE email=?').get(email);
+    if (!u) return { action: 'created', user: await this.register({ email, password, name, role: 'admin' }) };
+    if (u.role !== 'admin' || u.status !== 'active') {
+      checkPassword(password);
+      this.db.prepare("UPDATE users SET role='admin', status='active', can_build=1, can_use_external=1, can_use_internal=1, pass=?, updated=? WHERE id=?").run(await hashPassword(password), now(), u.id);
+      return { action: 'promoted', user: this.get(u.id) };
+    }
+    if (resetPassword) {
+      checkPassword(password);
+      this.db.prepare('UPDATE users SET pass=?, updated=? WHERE id=?').run(await hashPassword(password), now(), u.id);
+      return { action: 'password_reset', user: this.get(u.id) };
+    }
+    return { action: 'kept', user: this.get(u.id) };
+  }
+
   async register({ email, name, password, role = 'user', lang = 'ar' }) {
     email = String(email || '').trim().toLowerCase();
     name = String(name || '').trim().slice(0, 80);

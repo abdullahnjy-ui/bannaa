@@ -1,0 +1,39 @@
+{
+  "_note": "Created once on the first start that finds no plans. After that, change everything from the admin page (الإدارة ← الباقات والطلبات); this file is not read again. Token limits keep the AI cost of each plan below its price (about 8 USD of AI per 1 million tokens on Sonnet).",
+  "settings": {
+    "requireSubscription": true,
+    "currency": "SAR",
+    "reminderDays": 3,
+    "paymentInstructions": ""
+  },
+  "plans": [
+    {
+      "name": "تجريبية 48 ساعة",
+      "description": "جرّب المنصة مجاناً لمدة 48 ساعة. مرة واحدة لكل حساب.",
+      "price": 0, "periodDays": 2, "sort": 0,
+      "limits": { "buildsPerDay": 5, "tokensPerMonth": 100000, "maxSites": 1, "storageMB": 50 },
+      "engines": ["benaa_auto", "benaa_flash"]
+    },
+    {
+      "name": "الأساسية",
+      "description": "للأفراد والمشاريع الصغيرة.",
+      "price": 19, "periodDays": 30, "sort": 1,
+      "limits": { "buildsPerDay": 10, "tokensPerMonth": 300000, "maxSites": 2, "storageMB": 200 },
+      "engines": ["benaa_auto", "benaa_flash", "benaa_core_1"]
+    },
+    {
+      "name": "المتقدمة",
+      "description": "لمن يبني تطبيقات أكثر ويحتاج مساحة أكبر.",
+      "price": 49, "periodDays": 30, "sort": 2,
+      "limits": { "buildsPerDay": 25, "tokensPerMonth": 800000, "maxSites": 5, "storageMB": 500 },
+      "engines": ["benaa_auto", "benaa_flash", "benaa_core_1"]
+    },
+    {
+      "name": "الاحترافية",
+      "description": "كل المحركات بما فيها بناء برو الفائق للأنظمة المعقدة.",
+      "price": 99, "periodDays": 30, "sort": 3,
+      "limits": { "buildsPerDay": 50, "tokensPerMonth": 1600000, "maxSites": 15, "storageMB": 2000 },
+      "engines": null
+    }
+  ]
+}

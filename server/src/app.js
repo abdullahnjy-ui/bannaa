@@ -46,7 +46,7 @@ function createApp({
   cookieSecure = env.COOKIE_SECURE === '1' || /^https:/.test(env.PUBLIC_URL || ''),
   bootstrapAdmin = env.ADMIN_EMAIL && env.ADMIN_PASSWORD ? { email: env.ADMIN_EMAIL, password: env.ADMIN_PASSWORD, name: env.ADMIN_NAME || 'Admin' } : null,
   mailer = null, local: localOpts = {}, cloud: cloudOpts = {}, intelligence: intelOpts = {},
-  engines = null, newProjectsPerMinute = +(env.NEW_PROJECTS_PER_MINUTE || 5), billingSweep = true,
+  engines = null, newProjectsPerMinute = +(env.NEW_PROJECTS_PER_MINUTE || 5), billingSweep = true, plansSeed = false, // null: read config/plans_seed.json; an object: use it; false: none
 } = {}) {
   // Engines (config/models_config.yaml): their backend models join the model list.
   // A backend whose key variable is not set is left out, so builds fall through to models that can run.
@@ -60,7 +60,7 @@ function createApp({
   const store = new Store(dataDir);
   const auth = new Auth(dataDir);
   const limiter = new RateLimiter();
-  const mail = mailer || new Mailer({ dir: store.p('outbox'), env });
+  const mail = mailer || new Mailer({ dir: store.p('outbox'), env, settings: () => auth.getSetting('mail', null) });
   // Models added from the Control Center are kept in data/models.custom.json.
   const custom = store.readJSON(store.p('models.custom.json'), []);
   const manager = new ModelManager({ models: [...models, ...custom.filter((c) => !models.some((m) => m.id === c.id))], store, env });
@@ -93,14 +93,22 @@ function createApp({
   // ---- plans and subscriptions (prices set by the administrator) ----
   const billing = new Billing({ db: auth.db, auth, mail, engines, publicUrl: publicUrl || env.RENDER_EXTERNAL_URL || '', log: (event, o) => auth.log(event, o) });
   if (billingSweep) billing.start();
+  // starting plans (config/plans_seed.json, or BANNAA_PLANS_SEED): once, when there are none yet
+  try {
+    const seedFile = env.BANNAA_PLANS_SEED || path.resolve(__dirname, '..', 'config', 'plans_seed.json');
+    const cfg = plansSeed && typeof plansSeed === 'object' ? plansSeed : plansSeed === null && fs.existsSync(seedFile) ? JSON.parse(fs.readFileSync(seedFile, 'utf8')) : null;
+    if (cfg) { const r = billing.seed(cfg); if (r.seeded) console.log(`Plans created: ${r.plans.map((x) => x.name).join(', ')}`); }
+  } catch (e) { console.error('Could not create the starting plans:', e.message); }
   const publisher = new PublishCenter({ cloud, store, engine, auth, appHostUrl: cloudOpts.appHostUrl || env.APP_HOST_URL || '', appHostInternalUrl: appHostInternal, selfUrl: cloudOpts.selfUrl || env.APP_SELF_URL || '', log: (event, o) => auth.log(event, o) });
 
   const ready = (async () => {
-    if (bootstrapAdmin && !auth.listUsers('').some((u) => u.role === 'admin')) {
+    // The owner's account (ADMIN_EMAIL / ADMIN_PASSWORD) is made an active administrator at every start.
+    if (bootstrapAdmin) {
       try {
-        const u = await auth.register({ ...bootstrapAdmin, role: 'admin' });
-        auth.log('admin_bootstrap', { userId: u.id, email: u.email });
-      } catch (e) { console.error('Could not create the bootstrap admin:', e.message); }
+        const r = await auth.ensureOwnerAdmin({ ...bootstrapAdmin, resetPassword: env.ADMIN_RESET_PASSWORD === '1' });
+        if (r.action !== 'kept') auth.log(r.action === 'created' ? 'admin_bootstrap' : 'admin_' + r.action, { userId: r.user.id, email: r.user.email });
+        if (r.action !== 'kept') console.log(`Administrator ${r.user.email}: ${r.action}`);
+      } catch (e) { console.error('Could not set up the administrator from ADMIN_EMAIL:', e.message); }
     }
     const admin = auth.listUsers('').filter((u) => u.role === 'admin').pop(); // oldest admin
     if (admin) {
@@ -151,6 +159,10 @@ function createApp({
   const allowedFor = (u) => [u.canUseInternal ? 'internal' : null, u.canUseExternal ? 'external' : null].filter(Boolean);
   const projectSummary = (p) => ({ id: p.id, name: p.name, base: p.base, created: p.created, updated: p.updated, cur: p.cur, versions: (p.versions || []).length, archived: !!p.archived, lastModel: (p.versions || []).slice(-1)[0]?.model || null });
   const jobView = ({ prompt, partial, ...j }) => ({ ...j, keptChars: (partial || '').length });
+  // The platform's own public address (links in emails): PUBLIC_URL, Render's address, or the request's host.
+  const baseUrl = (req) => (publicUrl || env.RENDER_EXTERNAL_URL || `${trustProxy && req.headers['x-forwarded-proto'] === 'https' ? 'https' : 'http'}://${req.headers.host}`).replace(/\/+$/, '');
+  const mailView = () => { const c = mail.config ? mail.config() : { source: 'none' }; const st = auth.getSetting('mail', null) || {};
+    return { source: c.source, sending: !!c.url, url: c.url || '', from: c.from || '', hasKey: !!c.auth, keyHint: c.auth ? '…' + String(c.auth).slice(-4) : '', saved: { url: st.url || '', from: st.from || '', hasKey: !!st.auth } }; };
   // Published apps by path: /apps/{id}/ (strict letters-and-digits id, sandboxed like the app host).
   const pathHost = createPathHost({ sitesDir: store.p('sites') });
   const resolveEngine = (id, request, complexity) => (engines ? engines.resolve(id, { request, complexity }) : null);
@@ -249,8 +261,8 @@ function createApp({
       const r = auth.requestReset(email);
       auth.log('reset_requested', { ip, email, userId: r ? r.user.id : null, detail: r ? 'sent' : 'no active account' });
       if (r) {
-        const link = `${publicUrl || `http://${req.headers.host}`}/editor?reset=${r.token}`;
-        try { await mail.send({ to: r.user.email, subject: 'Bannaa password reset', text: `Reset your Bannaa password (valid 30 minutes):\n${link}\n\nIf you did not ask for this, ignore this email.` }); }
+        const link = `${baseUrl(req)}/?reset=${r.token}`;
+        try { await mail.send({ to: r.user.email, subject: 'استعادة كلمة المرور — بنّاء', text: `مرحباً ${r.user.name || ''}،\n\nلتعيين كلمة مرور جديدة لحسابك في منصة بنّاء افتح الرابط (صالح 30 دقيقة):\n${link}\n\nإن لم تطلب ذلك فتجاهل هذه الرسالة.\n\n—\nReset your Bannaa password (valid 30 minutes): ${link}` }); }
         catch (e) { auth.log('mail_failed', { email, detail: e.message }); }
       }
       // Same answer whether or not the account exists, so emails cannot be probed.
@@ -556,6 +568,32 @@ function createApp({
           if (m === 'DELETE') return json(res, 200, billing.deletePlan(mm[1], actor));
         }
         if (p === '/api/admin/billing' && m === 'PUT') return json(res, 200, billing.updateSettings(await body(req, 16 * 1024)));
+        // members: every account with its plan; change a member's plan directly
+        if (p === '/api/admin/members' && m === 'GET') return json(res, 200, { members: billing.members(url.searchParams.get('q') || ''), plans: billing.plans({ all: true }), platform: platform() });
+        if ((mm = p.match(/^\/api\/admin\/users\/(u[0-9a-f]{16})\/plan$/))) {
+          if (m === 'POST') { const b = await body(req, 16 * 1024); return json(res, 200, await billing.assign(mm[1], String(b.planId || ''), { days: b.days, actor, note: b.note })); }
+          if (m === 'DELETE') return json(res, 200, billing.endActive(mm[1], actor));
+        }
+        // email settings (the key stays on the server: only its last 4 characters are ever shown)
+        if (p === '/api/admin/mail' && m === 'GET') return json(res, 200, mailView());
+        if (p === '/api/admin/mail' && m === 'PUT') {
+          const b = await body(req, 16 * 1024), cur = auth.getSetting('mail', null) || {};
+          const next = { ...cur };
+          if (b.url !== undefined) { const u = String(b.url || '').trim(); if (u && !/^https:\/\/[^\s]+$/.test(u)) return json(res, 400, { error: 'رابط مزوّد البريد يبدأ بـ https://', code: 'bad_url' }); next.url = u; }
+          if (b.from !== undefined) next.from = String(b.from || '').trim().slice(0, 200);
+          if (b.key !== undefined && b.key !== '') { const k = String(b.key).trim(); next.auth = k ? (/^(Bearer|Basic) /i.test(k) ? k : 'Bearer ' + k) : ''; }
+          if (b.clearKey) next.auth = '';
+          auth.setSetting('mail', next);
+          auth.log('mail_settings_updated', { ip, detail: { by: actor, url: next.url, from: next.from, key: next.auth ? 'set' : 'none' } });
+          return json(res, 200, mailView());
+        }
+        if (p === '/api/admin/mail/test' && m === 'POST') {
+          const b = await body(req, 16 * 1024);
+          const to = String(b.to || (user && user.email) || '').trim();
+          if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) return json(res, 400, { error: 'اكتب بريداً صحيحاً للتجربة.', code: 'bad_email' });
+          try { const r = await mail.send({ to, subject: 'رسالة تجربة من منصة بنّاء', text: 'إن وصلتك هذه الرسالة فإرسال البريد في منصتك يعمل.\n' + baseUrl(req) }); return json(res, 200, { ok: r.mode === 'webhook', mode: r.mode, to }); }
+          catch (e) { return json(res, 502, { ok: false, error: e.message, code: 'mail_failed' }); }
+        }
         if (p === '/api/admin/subscriptions' && m === 'GET') return json(res, 200, { subscriptions: billing.list({ status: String(url.searchParams.get('status') || '') }), summary: billing.summary() });
         if ((mm = p.match(/^\/api\/admin\/subscriptions\/(sb[0-9a-f]{12})\/(approve|reject)$/)) && m === 'POST') {
           const b = await body(req, 16 * 1024);
@@ -593,7 +631,7 @@ function createApp({
         const u = auth.get(mm[1]); if (!u) return json(res, 404, { error: 'not found' });
         const token = auth.issueReset(u.id);
         auth.log('reset_link_by_admin', { userId: u.id, email: u.email, ip, detail: { by: actor } });
-        return json(res, 200, { link: `${publicUrl || `http://${req.headers.host}`}/editor?reset=${token}`, expiresInMinutes: 30 });
+        return json(res, 200, { link: `${baseUrl(req)}/?reset=${token}`, expiresInMinutes: 30 });
       }
       if (p === '/api/admin/projects' && m === 'GET') {
         const emails = Object.fromEntries(auth.listUsers('').map((u) => [u.id, u.email]));
@@ -797,7 +835,7 @@ function createApp({
     // ---------- static web app ----------
     if (m === 'GET' && !isApi) {
       // '/' is the studio (build + publish). The full editor with projects is at /editor; password-reset links still open it.
-      const rel = p === '/' ? (url.searchParams.has('reset') ? 'index.html' : 'studio.html') : p === '/studio' ? 'studio.html' : p === '/editor' ? 'index.html' : p === '/control' ? 'control.html' : p === '/publish' ? 'publish.html' : p.slice(1);
+      const rel = p === '/' ? 'studio.html' : p === '/studio' ? 'studio.html' : p === '/editor' ? 'index.html' : p === '/control' ? 'control.html' : p === '/publish' ? 'publish.html' : p.slice(1);
       const file = path.resolve(webDir, rel);
       if (!file.startsWith(path.resolve(webDir) + path.sep)) return json(res, 403, { error: 'forbidden' });
       fs.readFile(file, (err, data) => {

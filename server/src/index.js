@@ -37,7 +37,7 @@ if (process.env.APP_HOST_INLINE === '1') {
 // Path mode (one port, e.g. Render): live checks reach this same process.
 if (process.env.APPS_PATH_MODE === '1') process.env.APP_SELF_URL ||= `http://127.0.0.1:${port}`;
 const app = createApp({
-  models, engines,
+  models, engines, plansSeed: null, // starting plans from config/plans_seed.json (once)
   dataDir: process.env.BANNAA_DATA || path.join(root, 'data'),
   webDir: process.env.BANNAA_WEB || path.resolve(root, '..', 'web'),
   adminToken,

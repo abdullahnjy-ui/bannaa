@@ -319,7 +319,8 @@ test('pages: / is the studio, /editor is the full editor, password-reset links s
     assert.equal(root.h.get('x-content-type-options'), 'nosniff'); assert.equal(root.h.get('referrer-policy'), 'same-origin');
     const ed = await get('/editor');
     assert.equal(ed.status, 200); assert.match(ed.body, /id="hq"/, 'the editor page');
-    assert.match((await get('/?reset=abc')).body, /id="hq"/, 'old reset links open the editor');
+    assert.match((await get('/?reset=abc')).body, /id="resetForm"/, 'reset links open the home page with the new-password form');
+    assert.match((await get('/editor?reset=abc')).body, /id="hq"/, 'older /editor reset links still work');
     for (const p of ['/api/health', '/nope', '/apps/zz']) assert.equal((await fetch(s.base + p)).headers.get('x-content-type-options'), 'nosniff', p);
   } finally { await s.close(); }
 });

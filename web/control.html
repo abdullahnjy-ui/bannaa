@@ -60,6 +60,7 @@ td.ltr{direction:ltr;text-align:left;overflow-wrap:anywhere}
 nav.tabs{display:flex;gap:4px;overflow-x:auto;padding:8px max(2.5vw,14px);background:var(--bg);border-bottom:1px solid var(--line);position:sticky;top:63px;z-index:2}
 nav.tabs button{min-height:38px;padding:0 14px;border:0;border-radius:8px;background:transparent;color:var(--mute);font-weight:500;white-space:nowrap;cursor:pointer}
 nav.tabs button[aria-selected=true]{background:var(--tint);color:var(--acc)}
+nav.tabs a.plansTab{display:inline-flex;align-items:center;min-height:38px;padding:0 14px;border-radius:8px;background:var(--tint);color:var(--acc);font-weight:600;white-space:nowrap;text-decoration:none}
 .toolbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px}
 .toolbar input{flex:1 1 220px}
 .pill{font-size:12px;padding:2px 8px;border-radius:999px;border:1px solid var(--line);white-space:nowrap}
@@ -96,7 +97,7 @@ dialog.view header{position:static}
 </div>
 
 <nav class="tabs" id="tabs" hidden role="tablist">
-  <button type="button" data-t="models" data-i="tModels"></button><button type="button" data-t="intel">Bannaa AI Intelligence</button><button type="button" data-t="local" data-i="tLocal"></button><button type="button" data-t="cloud">Bannaa Cloud</button><button type="button" data-t="users" data-i="tUsers"></button><button type="button" data-t="projects" data-i="tProjects"></button><button type="button" data-t="usage" data-i="tUsage"></button><button type="button" data-t="security" data-i="tSecurity"></button><button type="button" data-t="platform" data-i="tPlatform"></button>
+  <a class="plansTab" href="/#dashboard">💳 الباقات والاشتراكات</a><button type="button" data-t="models" data-i="tModels"></button><button type="button" data-t="intel">Bannaa AI Intelligence</button><button type="button" data-t="local" data-i="tLocal"></button><button type="button" data-t="cloud">Bannaa Cloud</button><button type="button" data-t="users" data-i="tUsers"></button><button type="button" data-t="projects" data-i="tProjects"></button><button type="button" data-t="usage" data-i="tUsage"></button><button type="button" data-t="security" data-i="tSecurity"></button><button type="button" data-t="platform" data-i="tPlatform"></button>
 </nav>
 <main id="app" hidden>
  <div data-tab="models" style="display:grid;gap:18px">

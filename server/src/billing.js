@@ -50,6 +50,20 @@ class Billing {
     return s;
   }
 
+  /**
+   * Starting plans and settings (config/plans_seed.json): applied once, on the first start that finds no plans.
+   * After that the administrator's changes are kept; deleting every plan does not bring the seed back.
+   */
+  seed(cfg) {
+    if (!cfg || this.auth.getSetting('plansSeeded', false)) return { seeded: false };
+    if (this.db.prepare('SELECT COUNT(*) n FROM plans').get().n) { this.auth.setSetting('plansSeeded', true); return { seeded: false }; }
+    if (cfg.settings) this.updateSettings(cfg.settings);
+    const made = (cfg.plans || []).map((p) => this.createPlan(p, 'seed'));
+    this.auth.setSetting('plansSeeded', true);
+    this.log('plans_seeded', { detail: { plans: made.map((p) => p.name) } });
+    return { seeded: true, plans: made };
+  }
+
   // ---------- plans ----------
   planView(r) {
     if (!r) return null;
@@ -148,6 +162,9 @@ class Billing {
     const plan = this.plan(planId);
     if (!plan || !plan.active) throw new BillingError('bad_plan', 'الباقة غير متاحة.', 404);
     if (!user.email) throw new BillingError('no_email', 'الاشتراك يحتاج حساباً ببريد إلكتروني.');
+    // a free plan is a trial: once per account
+    if (plan.price === 0 && this.db.prepare("SELECT 1 FROM subscriptions WHERE user_id=? AND plan_id=? AND status IN ('active','expired','ended')").get(user.id, plan.id))
+      throw new BillingError('trial_used', 'استخدمت هذه الباقة المجانية من قبل؛ هي مرة واحدة لكل حساب. اختر باقة مدفوعة.', 409);
     if (this.pendingOf(user.id)) throw new BillingError('pending_exists', 'لديك طلب اشتراك بانتظار التأكيد. ألغه أولاً إن أردت باقة أخرى.', 409);
     const id = 'sb' + crypto.randomBytes(6).toString('hex'), t = this.now();
     const ref = 'BN-' + crypto.randomBytes(3).toString('hex').toUpperCase();
@@ -217,6 +234,41 @@ class Billing {
       monthlyRevenue: act.map((x) => ({ currency: x.currency, amount: Math.round(x.mrr * 100) / 100 })) };
   }
 
+  // ---------- administrator: change a member's plan directly ----------
+  /** Give a user a plan now (no payment step): ends their current plan and starts this one for `days`. */
+  async assign(userId, planId, { days = null, actor = 'admin', note = '' } = {}) {
+    const u = this.auth.get(userId);
+    if (!u) throw new BillingError('not_found', 'المستخدم غير موجود.', 404);
+    const plan = this.plan(planId);
+    if (!plan) throw new BillingError('bad_plan', 'الباقة غير موجودة.', 404);
+    const d = days == null || days === '' ? plan.periodDays : Math.floor(+days);
+    if (!(d >= 1 && d <= 3660)) throw new BillingError('bad_period', 'المدة من يوم إلى 3660 يوماً.');
+    const t = this.now();
+    this.db.prepare("UPDATE subscriptions SET status='ended', expires=?, updated=? WHERE user_id=? AND status='active' AND expires>?").run(t, t, userId, t);
+    this.db.prepare("UPDATE subscriptions SET status='cancelled', updated=? WHERE user_id=? AND status='pending'").run(t, userId);
+    const id = 'sb' + crypto.randomBytes(6).toString('hex'), ref = 'BN-' + crypto.randomBytes(3).toString('hex').toUpperCase();
+    this.db.prepare("INSERT INTO subscriptions(id,user_id,plan_id,status,price,currency,period_days,ref,admin_note,requested,started,expires,decided_by,updated) VALUES(?,?,?,'active',?,?,?,?,?,?,?,?,?,?)")
+      .run(id, userId, plan.id, plan.price, plan.currency, d, ref, String(note || 'تعيين من المدير').slice(0, 500), t, t, t + d * DAY, actor, t);
+    this.log('subscription_assigned', { userId, detail: { id, plan: plan.id, days: d, by: actor } });
+    if (u.email) await this.email(u.email, `تغيّرت باقتك إلى «${plan.name}»`, `مرحباً ${u.name || ''}،\n\nأصبحت باقتك «${plan.name}» حتى ${dateAr(t + d * DAY)}.\n${this.link('/#plans')}`);
+    return this.subView(this.db.prepare('SELECT * FROM subscriptions WHERE id=?').get(id), true);
+  }
+  /** End a user's current plan now. */
+  endActive(userId, actor = 'admin') {
+    const t = this.now();
+    const n = this.db.prepare("UPDATE subscriptions SET status='ended', expires=?, updated=? WHERE user_id=? AND status='active' AND expires>?").run(t, t, userId, t).changes;
+    if (!n) throw new BillingError('no_active', 'لا يوجد اشتراك فعّال لهذا المستخدم.', 404);
+    this.log('subscription_ended', { userId, detail: { by: actor } });
+    return { ended: n };
+  }
+  /** Every account with its current plan (for the administrator's members list). */
+  members(q = '') {
+    return this.auth.listUsers(q).map((u) => {
+      const a = this.active(u.id), pd = this.pendingOf(u.id);
+      return { ...u, plan: a ? { id: a.plan.id, name: a.plan.name, expires: a.expires, daysLeft: a.daysLeft } : null, pending: pd ? { id: pd.id, planName: pd.planName, ref: pd.ref } : null };
+    });
+  }
+
   // ---------- rules used by the build routes ----------
   gate(user) {
     if (!this.settings().requireSubscription || user.role === 'admin') return;
@@ -229,7 +281,7 @@ class Billing {
   async sweep() {
     const t = this.now(), s = this.settings();
     if (s.reminderDays > 0) {
-      for (const r of this.db.prepare("SELECT * FROM subscriptions WHERE status='active' AND reminded=0 AND expires>? AND expires<=?").all(t, t + s.reminderDays * DAY)) {
+      for (const r of this.db.prepare("SELECT * FROM subscriptions WHERE status='active' AND reminded=0 AND period_days>? AND expires>? AND expires<=?").all(s.reminderDays, t, t + s.reminderDays * DAY)) {
         // a renewal already paid for does not need a reminder
         if (this.db.prepare("SELECT 1 FROM subscriptions WHERE user_id=? AND status='active' AND expires>?").get(r.user_id, r.expires)) { this.db.prepare('UPDATE subscriptions SET reminded=1 WHERE id=?').run(r.id); continue; }
         const u = this.auth.get(r.user_id), plan = this.plan(r.plan_id) || { name: '' };

@@ -104,6 +104,17 @@ main{flex:1;min-width:0;display:flex;flex-direction:column}
 .acct input{width:100%;background:var(--ink);border:1px solid var(--line2);border-radius:var(--r1);padding:9px 11px}
 .acct input:focus{outline:none;border-color:var(--sky)}
 .acct p{font-size:13px;color:var(--mute)}
+.linkbtn{background:none;border:0;color:var(--sky);cursor:pointer;font-size:13px;margin-top:10px;padding:2px 0;display:block}
+.linkbtn:hover{text-decoration:underline}
+.tabsbar{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:18px;border-bottom:1px solid var(--line);padding-bottom:10px}
+.tabsbar button{border:0;background:none;color:var(--mute);padding:8px 14px;border-radius:var(--r2);cursor:pointer;display:inline-flex;gap:7px;align-items:center;font-weight:500}
+.tabsbar button[aria-selected="true"]{background:var(--skybg);color:var(--sky)}
+.badge2{display:inline-block;font-size:11.5px;padding:1px 8px;border-radius:999px;border:1px solid var(--line2);color:var(--mute);margin-inline-start:6px}
+.badge2.adm{color:var(--sky);border-color:#174a68}.badge2.off{color:var(--bad);border-color:#5c2430}
+.mrow select,.mrow input{background:var(--ink);border:1px solid var(--line2);border-radius:var(--r1);padding:5px 7px}
+.mrow .acts{display:flex;gap:6px;flex-wrap:wrap;align-items:center;justify-content:flex-end}
+.note{font-size:13px;color:var(--mute);padding:0 16px 14px}
+.okline{color:var(--live)}.badline{color:var(--bad)}
 
 /* preview: the drafting table */
 .stage{flex:1;min-width:0;display:flex;flex-direction:column;padding:18px;gap:12px;
@@ -186,7 +197,7 @@ td.act{white-space:nowrap;text-align:end}
 /* admin */
 .admin{margin-top:28px;display:flex;flex-direction:column;gap:18px}
 .admin>h2{font-size:18px;font-weight:600;display:flex;align-items:center;gap:8px}
-.ptable input,.set input,.set textarea,.req input{background:var(--ink);border:1px solid var(--line2);border-radius:var(--r1);padding:6px 8px;width:100%;min-width:0}
+.ptable input,.set input,.set select,.set textarea,.req input{background:var(--ink);border:1px solid var(--line2);border-radius:var(--r1);padding:6px 8px;width:100%;min-width:0}
 .ptable input:focus,.set input:focus,.set textarea:focus,.req input:focus{outline:none;border-color:var(--sky)}
 .ptable td{padding:8px 10px;vertical-align:top}.ptable th{padding:8px 10px}
 .ptable .num{width:78px}.ptable .engs{display:grid;grid-template-columns:auto auto;gap:4px 10px;font-size:12.5px;color:var(--mute)}
@@ -274,7 +285,7 @@ td.act{white-space:nowrap;text-align:end}
     <a href="#dashboard" data-view="dashboard"><svg class="ic"><use href="#i-dash"/></svg>لوحة التحكم</a>
     <a href="#plans" data-view="plans" id="navPlans"><svg class="ic"><use href="#i-card"/></svg>الباقات</a>
     <a href="/editor" id="navEditor"><svg class="ic"><use href="#i-code"/></svg>المحرر</a>
-    <a href="/control" id="navAdmin" hidden><svg class="ic"><use href="#i-admin"/></svg>الإدارة</a>
+    <a href="#admin" data-view="admin" id="navAdmin" hidden><svg class="ic"><use href="#i-admin"/></svg>الإدارة</a>
   </div>
   <div class="sp"></div>
   <div class="nav">
@@ -306,6 +317,20 @@ td.act{white-space:nowrap;text-align:end}
             <input id="aEmail" type="email" placeholder="البريد الإلكتروني" autocomplete="username" required style="margin-top:8px">
             <input id="aPass" type="password" placeholder="كلمة المرور (8 أحرف على الأقل مع أرقام)" autocomplete="current-password" required style="margin-top:8px">
             <button class="btn pri" type="submit" id="aGo" style="width:100%;margin-top:10px">تسجيل الدخول</button>
+            <button type="button" class="linkbtn" id="forgotLink">نسيت كلمة المرور؟</button>
+          </form>
+          <form id="forgotForm" hidden>
+            <p>اكتب بريد حسابك، وسنرسل إليه رابطاً لتعيين كلمة مرور جديدة (صالح 30 دقيقة).</p>
+            <input id="fEmail" type="email" placeholder="البريد الإلكتروني" autocomplete="username" required style="margin-top:8px">
+            <button class="btn pri" type="submit" style="width:100%;margin-top:10px">أرسل رابط الاستعادة</button>
+            <button type="button" class="linkbtn" data-back="1">العودة لتسجيل الدخول</button>
+          </form>
+          <form id="resetForm" hidden>
+            <p><b>تعيين كلمة مرور جديدة</b></p>
+            <input id="rPass" type="password" placeholder="كلمة المرور الجديدة (8 أحرف على الأقل مع أرقام)" autocomplete="new-password" required style="margin-top:8px">
+            <input id="rPass2" type="password" placeholder="أعد كتابة كلمة المرور" autocomplete="new-password" required style="margin-top:8px">
+            <button class="btn pri" type="submit" style="width:100%;margin-top:10px">حفظ كلمة المرور</button>
+            <button type="button" class="linkbtn" data-back="1">العودة لتسجيل الدخول</button>
           </form>
         </div>
 
@@ -405,10 +430,27 @@ td.act{white-space:nowrap;text-align:end}
             </div>
           </div>
         </div>
-        <div class="admin" id="adminBox" hidden></div>
       </div>
     </div>
   </section>
+  <!-- ================= admin ================= -->
+  <section class="view" id="v-admin" aria-label="لوحة الإدارة" hidden>
+    <div class="dash">
+      <div class="head"><h2>لوحة الإدارة</h2><a class="btn" href="/control"><svg class="ic sm"><use href="#i-gear"/></svg>الإعدادات المتقدمة</a></div>
+      <div class="none" id="adminDenied" hidden><p>هذه الصفحة للمدير فقط.</p></div>
+      <div id="adminWrap" hidden>
+        <div class="tabsbar" role="tablist">
+          <button type="button" role="tab" data-atab="members" aria-selected="true"><svg class="ic sm"><use href="#i-user"/></svg>المستخدمون والمشتركون</button>
+          <button type="button" role="tab" data-atab="plans" aria-selected="false"><svg class="ic sm"><use href="#i-card"/></svg>الباقات والطلبات</button>
+          <button type="button" role="tab" data-atab="settings" aria-selected="false"><svg class="ic sm"><use href="#i-mail"/></svg>البريد والإعدادات</button>
+        </div>
+        <div id="at-members"></div>
+        <div id="at-plans" hidden><div class="admin" id="adminBox" style="margin-top:0"></div></div>
+        <div id="at-settings" hidden></div>
+      </div>
+    </div>
+  </section>
+
   <!-- ================= plans ================= -->
   <section class="view" id="v-plans" aria-label="الباقات" hidden>
     <div class="dash">
@@ -464,11 +506,12 @@ async function api(path, opt = {}) {
 
 // ---------- views ----------
 function route() {
-  const v = location.hash === "#dashboard" ? "dashboard" : location.hash === "#plans" ? "plans" : "build";
-  $("v-build").hidden = v !== "build"; $("v-dashboard").hidden = v !== "dashboard"; $("v-plans").hidden = v !== "plans";
+  const v = { "#dashboard": "dashboard", "#plans": "plans", "#admin": "admin" }[location.hash] || "build";
+  for (const x of ["build", "dashboard", "plans", "admin"]) $("v-" + x).hidden = v !== x;
   document.querySelectorAll(".nav a[data-view]").forEach((a) => { if (a.dataset.view === v) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); });
   if (v === "dashboard") (MODE === "local" ? localDashboard() : loadDashboard());
   if (v === "plans") loadPlans();
+  if (v === "admin") loadAdminPage();
 }
 addEventListener("hashchange", route);
 document.addEventListener("click", (e) => { const a = e.target.closest("[data-new]"); if (a) newApp(); });
@@ -678,7 +721,7 @@ async function loadDashboard() {
   $("hist").replaceChildren(...(hist.length ? hist.map((x) => h("li", { class: x.ok ? "ok" : "bad" }, icon(x.ok ? "i-check" : "i-x"),
     h("span", {}, (ACT[x.action] || x.action) + " " + ((sites.find((s) => s.id === x.siteId) || {}).projectName || "")), h("time", { datetime: new Date(x.at).toISOString() }, ago(x.at))))
     : [h("li", {}, "لا توجد عمليات بعد.")]));
-  if (ME.role === "admin") loadAdmin(); else $("adminBox").hidden = true;
+
 }
 async function siteAct(s, action) {
   try { await api("/api/publish/" + s.id + "/" + action, { method: "POST", body: {} }); toast({ stop: "أُوقف التطبيق", start: "شُغّل التطبيق", update: "نُشر الإصدار الأحدث" }[action]); loadDashboard(); }
@@ -919,7 +962,7 @@ $("micBtn").onclick = () => {
 // =====================================================================
 const CUR_AR = { SAR: "ر.س", USD: "$", AED: "د.إ", KWD: "د.ك", QAR: "ر.ق", BHD: "د.ب", OMR: "ر.ع", EGP: "ج.م", EUR: "€" };
 const money = (n, c) => Number(n).toLocaleString("ar", { maximumFractionDigits: 2 }) + " " + (CUR_AR[c] || c);
-const period = (d) => d === 30 || d === 31 ? "شهرياً" : d === 365 || d === 366 ? "سنوياً" : d === 7 ? "أسبوعياً" : "كل " + d.toLocaleString("ar") + " يوماً";
+const period = (d) => d <= 3 ? "لمدة " + (d * 24).toLocaleString("ar") + " ساعة" : d === 30 || d === 31 ? "شهرياً" : d === 365 || d === 366 ? "سنوياً" : d === 7 ? "أسبوعياً" : "كل " + d.toLocaleString("ar") + " يوماً";
 const dateAr = (t) => new Date(t).toLocaleDateString("ar-u-ca-gregory-nu-latn", { year: "numeric", month: "long", day: "numeric" });
 // Arabic number agreement: 1 / 2 / 3-10 / 11+
 const ar = (n, one, two, few, many) => { const x = n.toLocaleString("ar"); return n === 1 ? one : n === 2 ? two : n >= 3 && n <= 10 ? x + " " + few : x + " " + many; };
@@ -961,7 +1004,7 @@ async function loadPlans() {
     const note = h("input", { placeholder: "ملاحظة للمدير (اختياري): بنك التحويل، الاسم…", maxlength: "500", "aria-label": "ملاحظة للمدير" });
     list.append(h("div", { class: "plan" + (mine ? " mine" : "") },
       h("h3", {}, p.name), p.description ? h("p", {}, p.description) : null,
-      h("div", { class: "price" }, p.price === 0 ? "مجانية" : h("bdi", {}, money(p.price, p.currency)), h("small", {}, p.price === 0 ? " لمدة " + p.periodDays.toLocaleString("ar") + " يوماً" : " " + period(p.periodDays))),
+      h("div", { class: "price" }, p.price === 0 ? "مجانية" : h("bdi", {}, money(p.price, p.currency)), h("small", {}, p.price === 0 ? " لمدة " + (p.periodDays <= 3 ? (p.periodDays * 24).toLocaleString("ar") + " ساعة" : p.periodDays.toLocaleString("ar") + " يوماً") : " " + period(p.periodDays))),
       h("ul", {}, planFeatures(p).map((t) => h("li", {}, icon("i-check"), t))),
       ME && !data.pending && p.price > 0 ? note : null,
       h("button", { class: "btn " + (mine ? "" : "pri"), type: "button", disabled: !ME || !!data.pending, onclick: async (ev) => {
@@ -1059,12 +1102,145 @@ async function decide(id, action, note) {
   catch (e) { toast(e.message); }
 }
 
+
+// =====================================================================
+// Forgot password and reset (on the home page)
+// =====================================================================
+function showAuthForm(which) {
+  $("acct").hidden = false;
+  $("authForm").hidden = which !== "login"; $("forgotForm").hidden = which !== "forgot"; $("resetForm").hidden = which !== "reset";
+  document.querySelector(".acct .tabs").hidden = which !== "login";
+  document.querySelector(".acct > p").hidden = which !== "login";
+}
+$("forgotLink").onclick = () => { $("fEmail").value = $("aEmail").value; showAuthForm("forgot"); $("fEmail").focus(); };
+document.querySelectorAll(".acct [data-back]").forEach((b) => b.onclick = () => { history.replaceState(null, "", location.pathname + location.hash); showAuthForm("login"); });
+$("forgotForm").onsubmit = async (ev) => {
+  ev.preventDefault();
+  try { await api("/api/auth/forgot", { method: "POST", body: { email: $("fEmail").value.trim() } }); toast("إن كان البريد مسجلاً فسيصله رابط الاستعادة خلال دقائق"); showAuthForm("login"); }
+  catch (e) { toast(e.message); }
+};
+const RESET = new URLSearchParams(location.search).get("reset");
+$("resetForm").onsubmit = async (ev) => {
+  ev.preventDefault();
+  if ($("rPass").value !== $("rPass2").value) return toast("كلمتا المرور غير متطابقتين");
+  try {
+    await api("/api/auth/reset", { method: "POST", body: { token: RESET, password: $("rPass").value } });
+    history.replaceState(null, "", location.pathname); toast("حُفظت كلمة المرور الجديدة. سجّل الدخول بها"); showAuthForm("login"); $("aPass").focus();
+  } catch (e) { toast(e.code === "bad_token" ? "رابط الاستعادة غير صالح أو انتهت مدته (30 دقيقة). اطلب رابطاً جديداً" : e.code === "weak_password" ? "كلمة المرور 8 أحرف على الأقل، وفيها حروف وأرقام" : e.message); }
+};
+
+// =====================================================================
+// Admin page: members, plans and requests, email and settings
+// =====================================================================
+let atab = "members";
+document.querySelectorAll(".tabsbar [data-atab]").forEach((b) => b.onclick = () => { atab = b.dataset.atab; paintATab(); });
+function paintATab() {
+  document.querySelectorAll(".tabsbar [data-atab]").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.atab === atab)));
+  for (const x of ["members", "plans", "settings"]) $("at-" + x).hidden = x !== atab;
+  if (atab === "members") loadMembers(); else if (atab === "plans") loadAdmin(); else loadSettings();
+}
+async function loadAdminPage() {
+  if (MODE === "local") { $("adminWrap").hidden = true; $("adminDenied").hidden = false; $("adminDenied").firstChild.textContent = "لوحة الإدارة تعمل على خادم المنصة."; return; }
+  await loadMe();
+  const ok = !!(ME && ME.role === "admin");
+  $("adminWrap").hidden = !ok; $("adminDenied").hidden = ok;
+  if (ok) paintATab();
+}
+
+// ---------- members ----------
+let memberQ = "";
+async function loadMembers() {
+  const box = $("at-members");
+  let d;
+  try { d = await api("/api/admin/members?q=" + encodeURIComponent(memberQ)); } catch (e) { box.replaceChildren(h("div", { class: "none" }, e.message)); return; }
+  const plans = d.plans.filter((p) => p.active);
+  const search = h("input", { type: "search", value: memberQ, placeholder: "ابحث بالاسم أو البريد", "aria-label": "بحث", style: "background:var(--ink);border:1px solid var(--line2);border-radius:var(--r2);padding:8px 12px;min-width:260px" });
+  search.onkeydown = (e) => { if (e.key === "Enter") { memberQ = search.value.trim(); loadMembers(); } };
+  const active = d.members.filter((u) => u.plan).length, disabled = d.members.filter((u) => u.status !== "active").length;
+  const rows = d.members.map((u) => {
+    const sel = h("select", { "aria-label": "الباقة" }, h("option", { value: "" }, "اختر باقة…"), plans.map((p) => h("option", { value: p.id }, p.name + " · " + (p.price === 0 ? "مجانية" : money(p.price, p.currency)))));
+    const days = h("input", { type: "number", min: "1", max: "3660", placeholder: "المدة", title: "المدة بالأيام (فارغة = مدة الباقة)", "aria-label": "المدة بالأيام", style: "width:78px" });
+    const self = ME && u.id === ME.id;
+    return h("tr", { class: "mrow" },
+      h("td", {}, h("div", { class: "nm" }, u.name || "—", u.role === "admin" ? h("span", { class: "badge2 adm" }, "مدير") : null, u.status !== "active" ? h("span", { class: "badge2 off" }, "موقوف") : null), h("div", { class: "sub", dir: "auto" }, u.email)),
+      h("td", {}, u.plan ? [h("div", {}, u.plan.name), h("div", { class: "sub" }, "حتى " + dateAr(u.plan.expires) + " (" + ar(u.plan.daysLeft, "يوم واحد", "يومان", "أيام", "يوماً") + ")")]
+        : u.pending ? h("div", { class: "sub" }, "طلب بانتظار التأكيد: " + u.pending.planName) : h("span", { class: "sub" }, "بدون باقة")),
+      h("td", { class: "sub" }, ago(u.lastLogin || u.created)),
+      h("td", {}, h("div", { class: "acts" },
+        sel, days,
+        h("button", { class: "btn sm", type: "button", onclick: async () => { if (!sel.value) return toast("اختر الباقة أولاً");
+          try { await api("/api/admin/users/" + u.id + "/plan", { method: "POST", body: { planId: sel.value, days: days.value || null } }); toast("تغيّرت باقة " + (u.name || u.email)); loadMembers(); } catch (e) { toast(e.message); } } }, icon("i-check"), "تعيين"),
+        u.plan ? h("button", { class: "btn sm ghost", type: "button", title: "إنهاء الباقة الآن", onclick: async (ev) => { const b = ev.currentTarget; if (b.dataset.sure !== "1") { b.dataset.sure = "1"; b.lastChild.textContent = "تأكيد الإنهاء"; return; }
+          try { await api("/api/admin/users/" + u.id + "/plan", { method: "DELETE" }); toast("أُنهيت الباقة"); loadMembers(); } catch (e) { toast(e.message); } } }, icon("i-x"), "إنهاء الباقة") : null,
+        self ? null : h("button", { class: "btn sm ghost", type: "button", onclick: () => setUser(u, { status: u.status === "active" ? "disabled" : "active" }, u.status === "active" ? "أُوقف الحساب" : "فُعّل الحساب") }, icon(u.status === "active" ? "i-stop" : "i-play"), u.status === "active" ? "إيقاف الحساب" : "تفعيل الحساب"),
+        self ? null : h("button", { class: "btn sm ghost", type: "button", onclick: () => setUser(u, { role: u.role === "admin" ? "user" : "admin" }, u.role === "admin" ? "صار مستخدماً عادياً" : "صار مديراً") }, icon("i-admin"), u.role === "admin" ? "إلغاء الإدارة" : "اجعله مديراً"),
+        h("button", { class: "btn sm ghost", type: "button", title: "رابط لتعيين كلمة مرور جديدة لهذا المستخدم", onclick: async () => {
+          try { const r = await api("/api/admin/users/" + u.id + "/reset-link", { method: "POST", body: {} }); try { await navigator.clipboard.writeText(r.link); toast("نُسخ رابط الاستعادة (صالح 30 دقيقة)"); } catch (_) { prompt2(r.link); } } catch (e) { toast(e.message); } } }, icon("i-copy"), "رابط كلمة مرور"))));
+  });
+  box.replaceChildren(
+    h("div", { class: "meters", style: "margin-bottom:18px" },
+      meter("i-user", "كل الحسابات", d.members.length, 0), meter("i-card", "مشتركون بباقة فعّالة", active, 0), meter("i-x", "حسابات موقوفة", disabled, 0),
+      h("div", { class: "meter" }, h("div", { class: "lbl" }, icon("i-gear"), "التسجيل الذاتي"), h("div", { class: "val", style: "font-size:17px" }, d.platform.registration === "open" ? "مفتوح لأي زائر" : "مغلق (أنت تضيف الحسابات)"))),
+    h("div", { class: "card" },
+      h("h3", {}, icon("i-user"), "المستخدمون والمشتركون ", h("span", { class: "n" }, "(" + d.members.length.toLocaleString("ar") + ")"), h("span", { style: "margin-inline-start:auto" }, search)),
+      d.members.length ? h("div", { style: "overflow-x:auto" }, h("table", {},
+        h("thead", {}, h("tr", {}, h("th", {}, "المستخدم"), h("th", {}, "الباقة"), h("th", {}, "آخر دخول"), h("th", {}, ""))),
+        h("tbody", {}, rows))) : h("div", { class: "none" }, h("p", {}, memberQ ? "لا نتائج." : "لا حسابات بعد."))));
+}
+async function setUser(u, patch, msg) {
+  try { await api("/api/admin/users/" + u.id, { method: "PUT", body: patch }); toast(msg); loadMembers(); } catch (e) { toast(e.message); }
+}
+function prompt2(text) { // show a link to copy when the clipboard is blocked
+  const d = h("div", { class: "banner", style: "position:fixed;inset:auto 20px 90px 20px;z-index:20" }, h("b", {}, "انسخ الرابط وأرسله للمستخدم:"), h("pre", { dir: "ltr" }, text), h("button", { class: "btn sm", type: "button", onclick: () => d.remove() }, "إغلاق"));
+  document.body.append(d);
+}
+
+// ---------- email and platform settings ----------
+async function loadSettings() {
+  const box = $("at-settings");
+  let m, pf;
+  try { [m, pf] = await Promise.all([api("/api/admin/mail"), api("/api/admin/platform")]); } catch (e) { box.replaceChildren(h("div", { class: "none" }, e.message)); return; }
+  const url = h("input", { type: "url", value: m.saved.url || "https://api.resend.com/emails", dir: "ltr", placeholder: "https://api.resend.com/emails" });
+  const key = h("input", { type: "password", value: "", dir: "ltr", autocomplete: "off", placeholder: m.saved.hasKey ? "محفوظ (" + m.keyHint + ") — اتركه فارغاً للإبقاء عليه" : "re_xxxxxxxx" });
+  const from = h("input", { value: m.saved.from || "Bannaa <onboarding@resend.dev>", dir: "ltr" });
+  const testTo = h("input", { type: "email", value: (ME && ME.email) || "", dir: "ltr" });
+  const status = m.source === "env" ? h("span", { class: "okline" }, "الإرسال يعمل بإعدادات الخادم في Render (" + m.url + "). الإعدادات هنا تُستخدم إن حُذفت من Render.")
+    : m.sending ? h("span", { class: "okline" }, "الإرسال مفعّل عبر " + m.url + " · المفتاح " + m.keyHint)
+      : h("span", { class: "badline" }, "البريد غير مفعّل: الرسائل (استعادة كلمة المرور، الاشتراكات) تُحفظ على الخادم ولا تصل لأحد.");
+  const reg = h("select", {}, h("option", { value: "open" }, "مفتوح: أي زائر ينشئ حساباً"), h("option", { value: "closed" }, "مغلق: أنت تضيف الحسابات")); reg.value = pf.registration;
+  const conc = h("input", { type: "number", min: "1", max: "100", value: pf.maxConcurrentBuilds });
+  box.replaceChildren(
+    h("div", { class: "card", style: "margin-bottom:18px" }, h("h3", {}, icon("i-mail"), "إرسال البريد"),
+      h("div", { class: "set" },
+        h("div", { class: "full" }, status),
+        h("label", { class: "full" }, "رابط مزوّد البريد (API)", url),
+        h("label", {}, "مفتاح المزوّد", key),
+        h("label", {}, "المرسِل", from),
+        h("div", { class: "full", style: "display:flex;gap:8px;flex-wrap:wrap" },
+          h("button", { class: "btn pri", type: "button", onclick: async (ev) => { const b = ev.currentTarget; b.disabled = true;
+            try { await api("/api/admin/mail", { method: "PUT", body: { url: url.value.trim(), from: from.value.trim(), ...(key.value.trim() ? { key: key.value.trim() } : {}) } }); toast("حُفظت إعدادات البريد"); loadSettings(); } catch (e) { toast(e.message); b.disabled = false; } } }, icon("i-check"), "حفظ"),
+          m.saved.hasKey ? h("button", { class: "btn ghost", type: "button", onclick: async () => { try { await api("/api/admin/mail", { method: "PUT", body: { clearKey: true } }); toast("حُذف المفتاح"); loadSettings(); } catch (e) { toast(e.message); } } }, icon("i-trash"), "حذف المفتاح") : null),
+        h("label", {}, "جرّب الإرسال إلى", testTo),
+        h("div", { style: "display:flex;align-items:flex-end" }, h("button", { class: "btn", type: "button", onclick: async (ev) => { const b = ev.currentTarget; b.disabled = true;
+          try { const r = await api("/api/admin/mail/test", { method: "POST", body: { to: testTo.value.trim() } }); toast(r.ok ? "أُرسلت رسالة التجربة إلى " + r.to + " — تفقّد بريدك" : "البريد غير مفعّل: حُفظت الرسالة على الخادم فقط"); }
+          catch (e) { toast("فشل الإرسال: " + e.message); } finally { b.disabled = false; } } }, icon("i-send"), "أرسل رسالة تجربة"))),
+      h("p", { class: "note" }, "مثال مجاني: أنشئ حساباً على resend.com ببريدك، وانسخ مفتاح API. بالمرسِل onboarding@resend.dev تصل الرسائل إلى بريد حسابك في Resend فقط؛ لتصل إلى المشتركين وثّق نطاقك في Resend واكتب مرسِلاً منه، مثل Bannaa <noreply@نطاقك>.")),
+    h("div", { class: "card" }, h("h3", {}, icon("i-gear"), "إعدادات المنصة"),
+      h("div", { class: "set" },
+        h("label", {}, "التسجيل في المنصة", reg),
+        h("label", {}, "أقصى عدد عمليات بناء في الوقت نفسه (لكل المنصة)", conc),
+        h("div", { class: "full" }, h("button", { class: "btn pri", type: "button", onclick: async (ev) => { const b = ev.currentTarget; b.disabled = true;
+          try { await api("/api/admin/platform", { method: "PUT", body: { registration: reg.value, maxConcurrentBuilds: +conc.value } }); toast("حُفظت إعدادات المنصة"); loadSettings(); } catch (e) { toast(e.message); b.disabled = false; } } }, icon("i-check"), "حفظ"))),
+      h("p", { class: "note" }, "إعدادات الاشتراك والدفع (اشتراط الاشتراك، تعليمات الدفع، التذكير) في تبويب «الباقات والطلبات». النماذج والأمان والسجلات في «الإعدادات المتقدمة»."))
+  );
+}
+
 // ---------- start ----------
 setMode();
 (async () => {
   let server = false;
   try { const r = await fetch("/api/health", { signal: AbortSignal.timeout(2500) }); const j = r.ok ? await r.json() : null; server = !!(j && j.service === "bannaa"); } catch (e) { server = false; }
-  if (server) { MODE = "server"; loadEngines(); await loadMe(); }
+  if (server) { MODE = "server"; loadEngines(); await loadMe(); if (RESET) showAuthForm("reset"); }
   else { MODE = "local"; await initLocal(); }
   route();
 })();
