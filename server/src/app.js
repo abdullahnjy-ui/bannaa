@@ -20,6 +20,7 @@ const { Cloud } = require('./cloud');
 const { Engines } = require('./engines');
 const { Billing } = require('./billing');
 const { AntiAbuse } = require('./antiabuse');
+const { buttonEmail } = require('./emailHtml');
 const { UserKeys } = require('./userkeys');
 const { checkDescription } = require('./guard');
 const { createPathHost } = require('./appHost');
@@ -133,10 +134,12 @@ function createApp({
   if (emailVerification && auth.getSetting('emailVerification', null) == null) auth.setSetting('emailVerification', emailVerification === 'off' ? 'off' : 'required');
   const sendActivation = async (req, u) => {
     const token = auth.issueVerify(u.id);
-    const link = `${baseUrl(req)}/?verify=${token}`;
+    const link = `${baseUrl(req)}/activate?token=${token}`;
     if (mail.mode !== 'webhook') { auth.log('activation_not_sent', { userId: u.id, email: u.email, detail: 'mail not configured' }); return { sent: false, reason: 'mail_not_configured' }; }
     try {
-      await mail.send({ to: u.email, subject: 'فعّل حسابك في منصة بنّاء', text: `مرحباً ${u.name || ''}،\n\nشكراً لتسجيلك في منصة بنّاء. لتفعيل حسابك افتح الرابط (صالح 48 ساعة):\n${link}\n\nإن لم تسجّل أنت فتجاهل هذه الرسالة.\n\n—\nActivate your Bannaa account (valid 48 hours): ${link}` });
+      await mail.send({ to: u.email, subject: 'فعّل حسابك في منصة بنّاء',
+        html: buttonEmail({ greeting: `مرحباً ${u.name || ''}،`, lines: ['شكراً لتسجيلك في منصة بنّاء. لتفعيل حسابك والبدء في البناء اضغط الزر:'], button: 'تفعيل حسابي', link, validity: 'الرابط صالح 48 ساعة ولمرة واحدة.', ignore: 'إن لم تسجّل أنت في منصة بنّاء فتجاهل هذه الرسالة، ولن يُفعَّل أي حساب.' }),
+        text: `مرحباً ${u.name || ''}،\n\nشكراً لتسجيلك في منصة بنّاء. لتفعيل حسابك افتح الرابط (صالح 48 ساعة):\n${link}\n\nإن لم تسجّل أنت فتجاهل هذه الرسالة.\n\n—\nActivate your Bannaa account (valid 48 hours): ${link}` });
       auth.log('activation_sent', { userId: u.id, email: u.email });
       return { sent: true, to: u.email };
     } catch (e) { auth.log('mail_failed', { userId: u.id, email: u.email, detail: e.message }); return { sent: false, reason: 'send_failed', detail: e.message }; }
@@ -264,6 +267,28 @@ function createApp({
         return json(res, 201, { user: u }, { 'set-cookie': setSession(s.token, s.maxAge) });
       } catch (e) { return fail(res, e); }
     }
+    // Activation link from the email: verifies the token, activates the account, signs in, and shows a clear page.
+    if (p === '/activate' && m === 'GET') {
+      const page = (ok, title, body, btn, href) => send(res, ok ? 200 : 400, `<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title} — بنّاء</title>
+<style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#070d18;font-family:"IBM Plex Sans Arabic",Tahoma,sans-serif;color:#e7eef8}
+.c{max-width:440px;margin:24px;padding:36px 32px;background:#0d1626;border:1px solid #1c2a42;border-radius:16px;text-align:center}
+.i{width:64px;height:64px;border-radius:50%;margin:0 auto 18px;display:flex;align-items:center;justify-content:center;font-size:32px;background:${ok ? '#0b2a1c' : '#2d1218'};color:${ok ? '#22c55e' : '#f87171'}}
+h1{font-size:22px;margin:0 0 10px}p{color:#8a9bb5;line-height:1.8;margin:0 0 22px}
+a{display:inline-block;padding:12px 28px;border-radius:10px;background:#0ea5e9;color:#fff;text-decoration:none;font-weight:bold}</style></head>
+<body><div class="c"><div class="i">${ok ? '✓' : '!'}</div><h1>${title}</h1><p>${body}</p><a href="${href}">${btn}</a></div></body></html>`, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' });
+      const r = limiter.hit(`verify-ip:${ip}`, 30, 3600000);
+      if (!r.ok) return page(false, 'محاولات كثيرة', 'انتظر قليلاً ثم افتح الرابط مرة أخرى.', 'الصفحة الرئيسية', '/');
+      try {
+        const u = auth.verifyEmail(url.searchParams.get('token'));
+        auth.log('email_verified', { userId: u.id, email: u.email, ip });
+        const ss = u.status === 'active' ? auth.createSession(u.id, ip, req.headers['user-agent']) : null;
+        if (ss) { const prev = res.getHeader('set-cookie'); res.setHeader('set-cookie', [].concat(prev || [], setSession(ss.token, ss.maxAge))); }
+        const esc = (x) => String(x).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+        return page(true, 'تم تفعيل حسابك', `فُعّل حسابك <bdi>${esc(u.email)}</bdi> بنجاح${ss ? ' وسُجّل دخولك' : ''}. يمكنك الآن البناء والاشتراك في الباقات.`, 'ابدأ البناء', '/#build');
+      } catch (e) {
+        return page(false, 'الرابط غير صالح', 'رابط التفعيل غير صالح أو انتهت مدته (48 ساعة) أو استُخدم من قبل. سجّل الدخول ببريدك واطلب رسالة تفعيل جديدة.', 'تسجيل الدخول', '/');
+      }
+    }
     if (p === '/api/auth/verify' && m === 'POST') {
       const b = await body(req, 16 * 1024);
       const r = limiter.hit(`verify-ip:${ip}`, 30, 3600000); if (!r.ok) return limited(res, r, 'activation attempts');
@@ -320,7 +345,9 @@ function createApp({
       auth.log('reset_requested', { ip, email, userId: r ? r.user.id : null, detail: r ? 'sent' : 'no active account' });
       if (r) {
         const link = `${baseUrl(req)}/?reset=${r.token}`;
-        try { await mail.send({ to: r.user.email, subject: 'استعادة كلمة المرور — بنّاء', text: `مرحباً ${r.user.name || ''}،\n\nلتعيين كلمة مرور جديدة لحسابك في منصة بنّاء افتح الرابط (صالح 30 دقيقة):\n${link}\n\nإن لم تطلب ذلك فتجاهل هذه الرسالة.\n\n—\nReset your Bannaa password (valid 30 minutes): ${link}` }); }
+        try { await mail.send({ to: r.user.email, subject: 'استعادة كلمة المرور — بنّاء',
+          html: buttonEmail({ greeting: `مرحباً ${r.user.name || ''}،`, lines: ['طلبت تعيين كلمة مرور جديدة لحسابك في منصة بنّاء. اضغط الزر لاختيارها:'], button: 'تعيين كلمة مرور جديدة', link, validity: 'الرابط صالح 30 دقيقة ولمرة واحدة.', ignore: 'إن لم تطلب ذلك فتجاهل هذه الرسالة؛ كلمة مرورك الحالية تبقى كما هي.' }),
+          text: `مرحباً ${r.user.name || ''}،\n\nلتعيين كلمة مرور جديدة لحسابك في منصة بنّاء افتح الرابط (صالح 30 دقيقة):\n${link}\n\nإن لم تطلب ذلك فتجاهل هذه الرسالة.\n\n—\nReset your Bannaa password (valid 30 minutes): ${link}` }); }
         catch (e) { auth.log('mail_failed', { email, detail: e.message }); }
       }
       // Same answer whether or not the account exists, so emails cannot be probed.
@@ -766,7 +793,9 @@ function createApp({
           if (mail.mode !== 'webhook') delivery = { sent: false, reason: 'mail_not_configured' };
           else {
             try {
-              await mail.send({ to: u.email, subject: 'تعيين كلمة مرور جديدة — بنّاء', text: `مرحباً ${u.name || ''}،\n\nأرسلت إدارة منصة بنّاء رابطاً لتعيين كلمة مرور جديدة لحسابك (${u.email}). افتحه خلال 30 دقيقة:\n${link}\n\nإن لم تطلب ذلك فتجاهل هذه الرسالة؛ كلمة مرورك الحالية تبقى كما هي.\n\n—\nSet a new Bannaa password (valid 30 minutes): ${link}` });
+              await mail.send({ to: u.email, subject: 'تعيين كلمة مرور جديدة — بنّاء',
+                html: buttonEmail({ greeting: `مرحباً ${u.name || ''}،`, lines: [`أرسلت إدارة منصة بنّاء رابطاً لتعيين كلمة مرور جديدة لحسابك (${u.email}).`], button: 'تعيين كلمة مرور جديدة', link, validity: 'الرابط صالح 30 دقيقة ولمرة واحدة.', ignore: 'إن لم تطلب ذلك فتجاهل هذه الرسالة؛ كلمة مرورك الحالية تبقى كما هي.' }),
+                text: `مرحباً ${u.name || ''}،\n\nأرسلت إدارة منصة بنّاء رابطاً لتعيين كلمة مرور جديدة لحسابك (${u.email}). افتحه خلال 30 دقيقة:\n${link}\n\nإن لم تطلب ذلك فتجاهل هذه الرسالة؛ كلمة مرورك الحالية تبقى كما هي.\n\n—\nSet a new Bannaa password (valid 30 minutes): ${link}` });
               delivery = { sent: true, to: u.email };
             } catch (e) { auth.log('mail_failed', { email: u.email, detail: e.message }); delivery = { sent: false, reason: 'send_failed', detail: e.message }; }
           }

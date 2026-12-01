@@ -1,6 +1,6 @@
 // Outgoing mail: password resets, subscription requests, activation, reminders.
 // Where the settings come from (first match wins):
-//   1. the server's environment: MAIL_WEBHOOK_URL, MAIL_WEBHOOK_AUTH, MAIL_FROM;
+//   1. the server's environment: RESEND_API_KEY (+ MAIL_FROM), or MAIL_WEBHOOK_URL, MAIL_WEBHOOK_AUTH, MAIL_FROM;
 //   2. the administrator's email settings in the platform (stored on the server, the key is never sent back to a page).
 // With a URL, each message is POSTed there as JSON ({from, to, subject, text}): this is the HTTP API of
 // providers such as Resend (https://api.resend.com/emails, "Authorization: Bearer <key>").
@@ -12,7 +12,13 @@ const path = require('node:path');
 class Mailer {
   constructor({ dir, env = process.env, settings = null }) {
     this.dir = dir;
-    this.env = { url: env.MAIL_WEBHOOK_URL || '', auth: env.MAIL_WEBHOOK_AUTH || '', from: env.MAIL_FROM || '' };
+    // RESEND_API_KEY alone is enough: it means Resend's HTTP API (what the `resend` library calls), no SMTP.
+    const resendKey = String(env.RESEND_API_KEY || '').trim();
+    this.env = {
+      url: env.MAIL_WEBHOOK_URL || (resendKey ? 'https://api.resend.com/emails' : ''),
+      auth: env.MAIL_WEBHOOK_AUTH || resendKey,
+      from: env.MAIL_FROM || env.RESEND_FROM || '',
+    };
     this.settings = settings; // () => { url, auth, from } saved by the administrator
     fs.mkdirSync(dir, { recursive: true });
   }
