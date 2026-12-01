@@ -190,3 +190,32 @@ test('admin deletes a subscriber: account, sign-in, projects, subscriptions gone
     assert.equal(s.app.auth.security(50, 'user_deleted').length, 1);
   } finally { await s.close(); }
 });
+
+test('admin sends a password-reset link to the subscriber\'s own email; without mail settings nothing is pretended', async () => {
+  const sent = [];
+  const mk = async (mailer) => { const dataDir = tmpDir(); const app = createApp({ models: [], dataDir, webDir: path.resolve(__dirname, '..', '..', 'web'), env: {}, healthLoop: false, billingSweep: false, bootstrapAdmin: { ...ADMIN, name: 'Admin' }, mailer });
+    await app.ready; await new Promise((r) => app.server.listen(0, '127.0.0.1', r)); return { app, base: `http://127.0.0.1:${app.server.address().port}` }; };
+  const s1 = await mk({ mode: 'webhook', send: async (m) => { sent.push(m); return {}; } });
+  try {
+    const U = new Client(s1.base); const u = await U.signup('reset-me@x.test', 'Old12345678', 'R');
+    const a = new Client(s1.base); await a.post('/api/auth/login', ADMIN);
+    const r = await a.post(`/api/admin/users/${u.id}/reset-link`, { send: true });
+    assert.equal(r.status, 200); assert.deepEqual(r.data.delivery, { sent: true, to: 'reset-me@x.test' });
+    assert.equal(sent.length, 1); assert.equal(sent[0].to, 'reset-me@x.test'); assert.ok(sent[0].text.includes(r.data.link));
+    // the emailed link really works
+    const token = new URL(r.data.link).searchParams.get('reset');
+    assert.equal((await U.post('/api/auth/reset', { token, password: 'New12345678' })).status, 200);
+    assert.equal((await U.get('/api/me')).status, 401, 'old sessions signed out after the reset');
+    const U2 = new Client(s1.base);
+    assert.equal((await U2.post('/api/auth/login', { email: 'reset-me@x.test', password: 'New12345678' })).status, 200);
+    // a subscriber cannot send it
+    assert.equal((await U2.post(`/api/admin/users/${u.id}/reset-link`, { send: true })).status, 403);
+  } finally { await s1.app.close(); }
+  const s2 = await mk({ send: async () => { throw new Error('must not be called'); } }); // outbox only
+  try {
+    const U = new Client(s2.base); const u = await U.signup('nomail@x.test', 'Old12345678', 'N');
+    const a = new Client(s2.base); await a.post('/api/auth/login', ADMIN);
+    const r = await a.post(`/api/admin/users/${u.id}/reset-link`, { send: true });
+    assert.equal(r.data.delivery.sent, false); assert.equal(r.data.delivery.reason, 'mail_not_configured'); assert.match(r.data.link, /\?reset=/);
+  } finally { await s2.app.close(); }
+});

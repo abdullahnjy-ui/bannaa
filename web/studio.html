@@ -1263,8 +1263,17 @@ async function loadMembers() {
           try { await api("/api/admin/users/" + u.id + "/plan", { method: "DELETE" }); toast("أُنهيت الباقة"); loadMembers(); } catch (e) { toast(e.message); } } }, icon("i-x"), "إنهاء الباقة") : null,
         self ? null : h("button", { class: "btn sm ghost", type: "button", onclick: () => setUser(u, { status: u.status === "active" ? "disabled" : "active" }, u.status === "active" ? "أُوقف الحساب" : "فُعّل الحساب") }, icon(u.status === "active" ? "i-stop" : "i-play"), u.status === "active" ? "إيقاف الحساب" : "تفعيل الحساب"),
         self ? null : h("button", { class: "btn sm ghost", type: "button", onclick: () => setUser(u, { role: u.role === "admin" ? "subscriber" : "admin" }, u.role === "admin" ? "صار مستخدماً عادياً" : "صار مديراً") }, icon("i-admin"), u.role === "admin" ? "إلغاء الإدارة" : "اجعله مديراً"),
-        h("button", { class: "btn sm ghost", type: "button", title: "رابط لتعيين كلمة مرور جديدة لهذا المستخدم", onclick: async () => {
-          try { const r = await api("/api/admin/users/" + u.id + "/reset-link", { method: "POST", body: {} }); try { await navigator.clipboard.writeText(r.link); toast("نُسخ رابط الاستعادة (صالح 30 دقيقة)"); } catch (_) { prompt2(r.link); } } catch (e) { toast(e.message); } } }, icon("i-copy"), "رابط كلمة مرور"),
+        h("button", { class: "btn sm ghost", type: "button", title: "يرسل رابط تعيين كلمة مرور جديدة إلى بريد " + u.email + " (صالح 30 دقيقة)", onclick: async (ev) => {
+          const b = ev.currentTarget; b.disabled = true;
+          try {
+            const r = await api("/api/admin/users/" + u.id + "/reset-link", { method: "POST", body: { send: true } });
+            if (r.delivery && r.delivery.sent) toast("أُرسل رابط كلمة المرور إلى " + u.email);
+            else {
+              const why = r.delivery && r.delivery.reason === "mail_not_configured" ? "البريد غير مُعدّ بعد (الإدارة ← البريد والإعدادات)، فلم تُرسل رسالة." : "تعذّر الإرسال: " + ((r.delivery && r.delivery.detail) || "خطأ من مزوّد البريد") + ".";
+              try { await navigator.clipboard.writeText(r.link); toast(why + " نُسخ الرابط لترسله بنفسك."); } catch (_) { toast(why); prompt2(r.link); }
+            }
+          } catch (e) { toast(e.message); }
+          b.disabled = false; } }, icon("i-mail"), "إرسال رابط كلمة المرور"),
         self || u.role === "admin" ? null : h("button", { class: "btn sm ghost danger", type: "button", title: "حذف المشترك نهائياً مع مشاريعه وتطبيقاته المنشورة", onclick: async (ev) => {
           const b = ev.currentTarget;
           if (b.dataset.sure !== "1") { b.dataset.sure = "1"; b.lastChild.textContent = "اضغط مرة أخرى: حذف نهائي"; setTimeout(() => { b.dataset.sure = ""; b.lastChild.textContent = "حذف المشترك"; }, 4000); return; }

@@ -698,9 +698,22 @@ function createApp({
       }
       if ((mm = p.match(/^\/api\/admin\/users\/(u[0-9a-f]{16})\/reset-link$/)) && m === 'POST') {
         const u = auth.get(mm[1]); if (!u) return json(res, 404, { error: 'not found' });
+        const b = await body(req, 16 * 1024).catch(() => ({}));
         const token = auth.issueReset(u.id);
-        auth.log('reset_link_by_admin', { userId: u.id, email: u.email, ip, detail: { by: actor } });
-        return json(res, 200, { link: `${baseUrl(req)}/?reset=${token}`, expiresInMinutes: 30 });
+        const link = `${baseUrl(req)}/?reset=${token}`;
+        // send: email the link straight to the subscriber's own address (never to anyone else)
+        let delivery = null;
+        if (b && b.send) {
+          if (mail.mode !== 'webhook') delivery = { sent: false, reason: 'mail_not_configured' };
+          else {
+            try {
+              await mail.send({ to: u.email, subject: 'تعيين كلمة مرور جديدة — بنّاء', text: `مرحباً ${u.name || ''}،\n\nأرسلت إدارة منصة بنّاء رابطاً لتعيين كلمة مرور جديدة لحسابك (${u.email}). افتحه خلال 30 دقيقة:\n${link}\n\nإن لم تطلب ذلك فتجاهل هذه الرسالة؛ كلمة مرورك الحالية تبقى كما هي.\n\n—\nSet a new Bannaa password (valid 30 minutes): ${link}` });
+              delivery = { sent: true, to: u.email };
+            } catch (e) { auth.log('mail_failed', { email: u.email, detail: e.message }); delivery = { sent: false, reason: 'send_failed', detail: e.message }; }
+          }
+        }
+        auth.log('reset_link_by_admin', { userId: u.id, email: u.email, ip, detail: { by: actor, emailed: !!(delivery && delivery.sent) } });
+        return json(res, 200, { link, expiresInMinutes: 30, ...(delivery ? { delivery } : {}) });
       }
       if (p === '/api/admin/projects' && m === 'GET') {
         const emails = Object.fromEntries(auth.listUsers('').map((u) => [u.id, u.email]));
