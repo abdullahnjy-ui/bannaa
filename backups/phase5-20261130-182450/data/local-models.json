@@ -1,0 +1,12 @@
+{
+  "installed": {},
+  "tests": {},
+  "settings": {
+    "autoStart": true,
+    "idleMinutes": 15,
+    "singleModel": true,
+    "routeByComplexity": true,
+    "contextTokens": 16384,
+    "defaultVariant": null
+  }
+}

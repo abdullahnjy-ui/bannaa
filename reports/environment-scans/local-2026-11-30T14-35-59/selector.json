@@ -1,0 +1,137 @@
+{
+  "recommendation": {
+    "startWith": null,
+    "startWithIfUnblocked": null,
+    "upgrade": null,
+    "fastest": null,
+    "summary": "No model in the library fits this machine."
+  },
+  "rows": [
+    {
+      "id": "qwen2.5-coder-7b-q4",
+      "status": "incompatible",
+      "needGB": 6.2,
+      "fit": {
+        "fits": false,
+        "mode": null,
+        "reason": "needs about 6.2 GB of memory; 5.8 GB of RAM usable (no GPU)"
+      },
+      "blockers": [
+        "needs about 6.2 GB of memory; 5.8 GB of RAM usable (no GPU)"
+      ],
+      "runtime": null
+    },
+    {
+      "id": "qwen2.5-coder-7b-q5",
+      "status": "incompatible",
+      "needGB": 6.9,
+      "fit": {
+        "fits": false,
+        "mode": null,
+        "reason": "needs about 6.9 GB of memory; 5.8 GB of RAM usable (no GPU)"
+      },
+      "blockers": [
+        "needs about 6.9 GB of memory; 5.8 GB of RAM usable (no GPU)"
+      ],
+      "runtime": null
+    },
+    {
+      "id": "qwen2.5-coder-14b-q4",
+      "status": "incompatible",
+      "needGB": 11,
+      "fit": {
+        "fits": false,
+        "mode": null,
+        "reason": "needs about 11 GB of memory; 5.8 GB of RAM usable (no GPU)"
+      },
+      "blockers": [
+        "needs about 11 GB of memory; 5.8 GB of RAM usable (no GPU)"
+      ],
+      "runtime": null
+    },
+    {
+      "id": "qwen2.5-coder-14b-q5",
+      "status": "incompatible",
+      "needGB": 13,
+      "fit": {
+        "fits": false,
+        "mode": null,
+        "reason": "needs about 13 GB of memory; 5.8 GB of RAM usable (no GPU)"
+      },
+      "blockers": [
+        "needs about 13 GB of memory; 5.8 GB of RAM usable (no GPU)"
+      ],
+      "runtime": null
+    },
+    {
+      "id": "qwen3-coder-30b-q4",
+      "status": "incompatible",
+      "needGB": 22,
+      "fit": {
+        "fits": false,
+        "mode": null,
+        "reason": "needs about 22 GB of memory; 5.8 GB of RAM usable (no GPU)"
+      },
+      "blockers": [
+        "needs about 22 GB of memory; 5.8 GB of RAM usable (no GPU)"
+      ],
+      "runtime": null
+    },
+    {
+      "id": "qwen3-coder-30b-fp8",
+      "status": "incompatible",
+      "needGB": 39,
+      "fit": {
+        "fits": false,
+        "mode": null,
+        "reason": "needs NVIDIA GPU(s) with 39 GB for vLLM/SGLang; this machine has no NVIDIA GPU"
+      },
+      "blockers": [
+        "needs NVIDIA GPU(s) with 39 GB for vLLM/SGLang; this machine has no NVIDIA GPU"
+      ],
+      "runtime": null
+    },
+    {
+      "id": "qwen2.5-coder-32b-q4",
+      "status": "incompatible",
+      "needGB": 23,
+      "fit": {
+        "fits": false,
+        "mode": null,
+        "reason": "needs about 23 GB of memory; 5.8 GB of RAM usable (no GPU)"
+      },
+      "blockers": [
+        "needs about 23 GB of memory; 5.8 GB of RAM usable (no GPU)"
+      ],
+      "runtime": null
+    },
+    {
+      "id": "qwen3-coder-next-q4",
+      "status": "incompatible",
+      "needGB": 58,
+      "fit": {
+        "fits": false,
+        "mode": null,
+        "reason": "needs about 58 GB of memory; 5.8 GB of RAM usable (no GPU)"
+      },
+      "blockers": [
+        "needs about 58 GB of memory; 5.8 GB of RAM usable (no GPU)"
+      ],
+      "runtime": null
+    },
+    {
+      "id": "qwen3-coder-next-fp8",
+      "status": "incompatible",
+      "needGB": 94,
+      "fit": {
+        "fits": false,
+        "mode": null,
+        "reason": "needs NVIDIA GPU(s) with 94 GB for vLLM/SGLang; this machine has no NVIDIA GPU"
+      },
+      "blockers": [
+        "needs NVIDIA GPU(s) with 94 GB for vLLM/SGLang; this machine has no NVIDIA GPU"
+      ],
+      "runtime": null
+    }
+  ]
+}

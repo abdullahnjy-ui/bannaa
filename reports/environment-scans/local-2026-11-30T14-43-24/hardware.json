@@ -1,0 +1,70 @@
+{
+  "at": "2026-11-30T14:43:24.594Z",
+  "host": "vm",
+  "os": {
+    "platform": "linux",
+    "arch": "x64",
+    "release": "6.18.44-fc-v880",
+    "distro": "Ubuntu 24.04.5 LTS"
+  },
+  "cpu": {
+    "cores": 2,
+    "model": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+    "flags": [
+      "avx2",
+      "avx512f",
+      "fma",
+      "f16c"
+    ]
+  },
+  "ram": {
+    "totalGB": 7.8,
+    "availableGB": 7.5
+  },
+  "gpu": {
+    "kind": "none",
+    "gpus": [],
+    "totalVramGB": 0,
+    "maxVramGB": 0,
+    "reason": "nvidia-smi not found on this server (no NVIDIA GPU or driver)"
+  },
+  "disk": {
+    "path": "/home/claude/bannaa/server/data/models",
+    "freeGB": 32.2,
+    "totalGB": 270.6
+  },
+  "runtimes": {
+    "ollama": {
+      "available": false,
+      "url": "http://127.0.0.1:11434",
+      "reason": "no Ollama at http://127.0.0.1:11434"
+    },
+    "llamacpp": {
+      "available": false,
+      "bin": "llama-server",
+      "reason": "llama-server not found"
+    },
+    "vllm": {
+      "available": false,
+      "reason": "python package vllm not installed here (it can run on a separate GPU server)"
+    },
+    "sglang": {
+      "available": false,
+      "reason": "python package sglang not installed here"
+    },
+    "docker": {
+      "available": false,
+      "reason": "docker daemon not reachable"
+    }
+  },
+  "network": {
+    "huggingface": {
+      "ok": false,
+      "reason": "ENOTFOUND"
+    },
+    "ollamaRegistry": {
+      "ok": false,
+      "reason": "ENOTFOUND"
+    }
+  }
+}

@@ -1,0 +1,92 @@
+# Bannaa on ONE ordinary server (no GPU): platform + app hosting + HTTPS (+ internal models on CPU).
+# This is the file deploy/install.sh uses. The GPU version is docker-compose.yml.
+#   docker compose -f deploy/docker-compose.cpu.yml --env-file deploy/.env up -d --build
+#   add  --profile models  to also run Ollama for internal models (needs 8 GB RAM or more)
+name: bannaa
+services:
+  bannaa:
+    build: { context: .., dockerfile: Dockerfile }
+    image: bannaa:${BANNAA_TAG:-latest}
+    restart: unless-stopped
+    environment:
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
+      - PLATFORM_DOMAIN=${PLATFORM_DOMAIN}
+      - APPS_DOMAIN=${APPS_DOMAIN}
+      - APPS_CNAME_TARGET=${APPS_CNAME_TARGET:-}
+      - APPS_IPV4=${APPS_IPV4:-}
+      - APP_HOST_INTERNAL_URL=http://app-host:8091
+      - APP_HOST_URL=http://app-host:8090
+      - BACKUP_EVERY_HOURS=${BACKUP_EVERY_HOURS:-24}
+      - BACKUP_KEEP=${BACKUP_KEEP:-7}
+      - ADMIN_TOKEN=${ADMIN_TOKEN:-}
+      - ADMIN_EMAIL=${ADMIN_EMAIL}
+      - ADMIN_PASSWORD=${ADMIN_PASSWORD}
+      - ADMIN_NAME=${ADMIN_NAME:-Admin}
+      - PUBLIC_URL=${PUBLIC_URL}
+      - TRUST_PROXY=1
+      - MAIL_WEBHOOK_URL=${MAIL_WEBHOOK_URL:-}
+      - MAIL_WEBHOOK_AUTH=${MAIL_WEBHOOK_AUTH:-}
+      - OLLAMA_URL=http://ollama:11434
+      - AI_CORE=${AI_CORE:-1}
+      - PREFER_INTERNAL=${PREFER_INTERNAL:-1}
+    volumes:
+      - bannaa-data:/data
+      - ../server/config/models.json:/app/server/config/models.json:ro
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/api/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    # Not published: reached only through Caddy (HTTPS).
+
+  # Serves published apps. Locked down: read-only view of published files only, no secrets, no database.
+  app-host:
+    image: bannaa:${BANNAA_TAG:-latest}
+    restart: unless-stopped
+    command: ["node", "src/appHostMain.js"]
+    environment:
+      - SITES_DIR=/data/sites
+      - APP_RATE_PER_MIN=${APP_RATE_PER_MIN:-300}
+    volumes:
+      - bannaa-data:/data:ro
+    read_only: true
+    user: "1000:1000"
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 128
+    mem_limit: 256m
+    cpus: 1.0
+    depends_on: [bannaa]
+
+  caddy:
+    image: ${CADDY_IMAGE:-caddy:2}
+    restart: unless-stopped
+    ports: ["80:80", "443:443", "443:443/udp"]
+    environment:
+      - ACME_EMAIL=${ACME_EMAIL}
+      - PLATFORM_DOMAIN=${PLATFORM_DOMAIN}
+      - APPS_DOMAIN=${APPS_DOMAIN}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on: [bannaa, app-host]
+
+  # Internal models on CPU (or GPU if present). Model files persist in "ollama-models".
+  # Not reachable from the internet. Only with: --profile models
+  ollama:
+    image: ${OLLAMA_IMAGE:-ollama/ollama:latest}
+    profiles: ["models"]
+    restart: unless-stopped
+    environment:
+      - OLLAMA_KEEP_ALIVE=15m
+      - OLLAMA_MAX_LOADED_MODELS=1
+    volumes:
+      - ollama-models:/root/.ollama
+
+volumes:
+  bannaa-data:
+  caddy-data:
+  caddy-config:
+  ollama-models:

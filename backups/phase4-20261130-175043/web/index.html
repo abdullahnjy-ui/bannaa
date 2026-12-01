@@ -1,0 +1,655 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>بنّاء · Bannaa</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600&family=Readex+Pro:wght@500;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a shipped product: clean, quiet, precise, bilingual.
+   IDEA: a builder's workbench: one console where you describe, one stage where the app appears.
+   PICTURE: home = the prompt console large on a deep band; workspace = the live app in a device frame on a dotted bench.
+   COLOUR and TYPE: white ground, near-black ink, one electric blue for action; Readex Pro headings + IBM Plex Sans Arabic body (both Arabic + Latin).
+   LAYOUT: home stacks console, templates, projects; workspace = chat column at start, dominant stage. Logical properties so RTL/LTR flip cleanly. */
+:root{color-scheme:light dark;
+--bg:light-dark(#ffffff,#0d1015);--soft:light-dark(#f4f5f7,#151920);--card:light-dark(#ffffff,#1a1f27);
+--ink:light-dark(#0f1217,#eef0f3);--mute:light-dark(#5b6370,#9aa2ad);--line:light-dark(#e2e5e9,#262c35);
+--acc:light-dark(#2b50ff,#6b84ff);--tint:light-dark(#eef1ff,#1c2445);--bad:light-dark(#d92d20,#ff7a6e);--badbg:light-dark(#fef3f2,#2e1715);
+--r:12px;--sh:0 1px 2px rgba(15,18,23,.06),0 8px 24px -12px rgba(15,18,23,.18)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "IBM Plex Sans Arabic",system-ui,sans-serif;overflow-x:clip;-webkit-font-smoothing:antialiased}
+h1,h2,.brand{font-family:"Readex Pro","IBM Plex Sans Arabic",sans-serif}
+button,input,textarea,select{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+[hidden]{display:none!important}
+/* header */
+header{display:flex;align-items:center;gap:10px;padding:10px max(2.5vw,14px);border-bottom:1px solid var(--line);background:var(--bg);position:sticky;top:0;z-index:5;min-height:64px}
+.brand{display:flex;align-items:center;gap:10px;font-weight:700;font-size:20px;background:none;border:0;padding:4px;color:var(--ink)}
+.brand svg{width:30px;height:30px}
+.sp{flex:1}
+.btn{min-height:42px;padding:0 16px;border-radius:10px;border:1px solid var(--line);background:var(--card);font-weight:500;font-size:15px;display:inline-flex;align-items:center;justify-content:center;gap:8px;white-space:nowrap;transition:border-color .15s,background .15s}
+.btn:hover{border-color:var(--mute)}
+.btn.pri{background:var(--acc);border-color:var(--acc);color:#fff}
+.btn.pri:hover{filter:brightness(1.08)}
+.btn.ghost{border-color:transparent;background:transparent}
+a.btn{text-decoration:none;color:var(--ink)}
+.btn.ghost:hover{background:var(--soft)}
+.btn.danger{color:var(--bad)}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.btn svg{width:18px;height:18px}
+.lang{font-weight:600}
+.mic{width:42px;padding:0;border-radius:50%}
+.mic svg{width:20px;height:20px}
+.mic[aria-pressed=true]{background:var(--bad);border-color:var(--bad);color:#fff;animation:ring 1.2s infinite}
+@keyframes ring{from{box-shadow:0 0 0 0 rgba(217,45,32,.45)}to{box-shadow:0 0 0 10px rgba(217,45,32,0)}}
+select{min-height:42px;border-radius:10px;border:1px solid var(--line);background:var(--card);padding:0 10px;font-size:15px}
+textarea{width:100%;resize:vertical;border-radius:var(--r);border:1px solid var(--line);background:var(--card);padding:12px 14px;font-size:16px;line-height:1.6}
+textarea:focus{border-color:var(--acc);outline:none;box-shadow:0 0 0 3px var(--tint)}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.row{justify-content:flex-end}
+.status{font-size:13px;color:var(--mute);flex:1 1 100%;line-height:1.5}
+.status:empty{display:none}
+/* home */
+.band{padding:clamp(28px,4vw,56px) max(5vw,16px)}
+.wrap{max-width:1180px;margin:auto}
+.hero{background:#0d1015;color:#eef0f3;background-image:radial-gradient(60% 80% at 50% 0%,rgba(43,80,255,.35),transparent 70%)}
+.hero .wrap{max-width:860px;text-align:center}
+.kick{display:inline-block;font-size:14px;color:#b9c3ff;background:rgba(107,132,255,.14);border:1px solid rgba(107,132,255,.35);padding:4px 12px;border-radius:999px;margin-bottom:16px}
+.hero h1{font-weight:700;font-size:clamp(32px,5vw,50px);line-height:1.12;margin:0 0 12px;text-wrap:balance}
+.hero p{margin:0 auto 26px;color:#aab2bf;max-width:56ch;font-size:17px}
+.console{background:#fff;color:#0f1217;border-radius:16px;padding:12px;text-align:start;box-shadow:0 24px 60px -24px rgba(0,0,0,.6)}
+.console textarea{border:0;background:transparent;min-height:104px;font-size:18px;color:#0f1217;box-shadow:none}
+.console select,.console .btn:not(.pri){background:#f4f5f7;border-color:#e2e5e9;color:#0f1217}
+.console .status{color:#5b6370}
+.sec{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin-bottom:18px;flex-wrap:wrap}
+h2{font-weight:600;font-size:24px;line-height:1.2;margin:0}
+.sec span{color:var(--mute);font-size:15px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:14px}
+.tpl{text-align:start;border:1px solid var(--line);background:var(--card);border-radius:var(--r);padding:18px;display:grid;grid-template-columns:auto 1fr;gap:4px 14px;align-items:start;transition:border-color .15s,transform .15s,box-shadow .15s}
+.tpl:hover{border-color:var(--acc);box-shadow:var(--sh);transform:translateY(-1px)}
+.ico{grid-row:span 2;width:44px;height:44px;border-radius:10px;background:var(--tint);color:var(--acc);display:grid;place-items:center}
+.ico svg{width:22px;height:22px}
+.tpl{align-content:start}
+.tpl b{font-weight:600;font-size:16px}.tpl span{color:var(--mute);font-size:14px;line-height:1.45}
+.tpl .ico{color:var(--acc)}
+.card{border:1px solid var(--line);background:var(--card);border-radius:var(--r);overflow:hidden;display:flex;flex-direction:column;transition:box-shadow .15s}
+.card:hover{box-shadow:var(--sh)}
+.thumb{position:relative;aspect-ratio:16/10;overflow:hidden;background:#fff;border-bottom:1px solid var(--line);cursor:pointer}
+.thumb iframe{position:absolute;top:0;inset-inline-start:0;width:400%;height:400%;border:0;transform:scale(.25);pointer-events:none}
+[dir=rtl] .thumb iframe{transform-origin:top right}[dir=ltr] .thumb iframe{transform-origin:top left}
+.meta{padding:14px 16px 6px;display:flex;flex-direction:column;gap:2px}
+.meta b{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.meta small{color:var(--mute);font-size:13px}
+.acts{display:flex;gap:6px;padding:8px 16px 16px}
+.acts .btn{min-height:36px;padding:0 14px;font-size:14px}
+.none{color:var(--mute);padding:28px;border:1px dashed var(--line);border-radius:var(--r);text-align:center;grid-column:1/-1}
+footer{border-top:1px solid var(--line);padding:20px max(5vw,16px);color:var(--mute);font-size:14px;text-align:center}
+/* workspace */
+#work{height:calc(100vh - 64px);display:grid;grid-template-columns:minmax(300px,380px) minmax(0,1fr)}
+#pname{flex:0 1 260px;background:transparent;border:1px solid transparent;border-radius:8px;padding:7px 10px;font-weight:600}
+#pname:hover,#pname:focus{border-color:var(--line);background:var(--soft);outline:none}
+aside{display:flex;flex-direction:column;border-inline-end:1px solid var(--line);background:var(--bg);min-height:0}
+#log{flex:1;overflow-y:auto;padding:18px 16px;display:flex;flex-direction:column;gap:10px}
+.m{max-width:90%;padding:10px 14px;border-radius:14px;white-space:pre-wrap;overflow-wrap:anywhere;font-size:15px;line-height:1.55}
+.m.user{align-self:flex-start;background:var(--acc);color:#fff;border-end-start-radius:4px}
+.m.ai{align-self:flex-end;background:var(--soft);border-end-end-radius:4px}
+.m.sys{align-self:center;font-size:13px;color:var(--mute);text-align:center;max-width:100%}
+.m .v{display:block;margin-top:6px;font-size:12px;color:var(--mute)}
+#wf{padding:12px;border-top:1px solid var(--line);display:flex;flex-direction:column;gap:8px}
+#wq{min-height:78px;max-height:200px}
+.stage{display:flex;flex-direction:column;min-height:0;background:var(--soft)}
+.bar{display:flex;gap:8px;align-items:center;padding:10px 14px;border-bottom:1px solid var(--line);flex-wrap:wrap;background:var(--bg)}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:10px;padding:3px;background:var(--soft);gap:2px}
+.seg button{min-height:34px;padding:0 12px;border:0;border-radius:7px;background:transparent;font-size:14px;color:var(--mute)}
+.seg button[aria-pressed=true]{background:var(--card);color:var(--ink);box-shadow:0 1px 2px rgba(0,0,0,.12)}
+.bar select{min-height:40px}
+.err{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:10px 14px;background:var(--badbg);border-bottom:1px solid var(--bad);font-size:14px;color:var(--bad)}
+.err code{flex:1 1 200px;direction:ltr;text-align:left;font-size:13px;overflow-wrap:anywhere;color:var(--ink)}
+.view{flex:1;position:relative;display:flex;justify-content:center;padding:18px;overflow:auto;min-height:0;background-image:radial-gradient(var(--line) 1px,transparent 1px);background-size:18px 18px}
+.dev{width:100%;height:100%;min-height:440px;background:var(--card);border-radius:var(--r);box-shadow:var(--sh);border:1px solid var(--line);overflow:hidden;position:relative;transition:width .3s ease}
+.dev.tab{width:820px;max-width:100%;border:10px solid #1b1f26;border-radius:26px}
+.dev.phone{width:390px;max-width:100%;border:10px solid #1b1f26;border-radius:36px}
+.dev>iframe{border:0;width:100%;height:100%;display:block;background:#fff}
+pre{margin:0;height:100%;overflow:auto;padding:16px;direction:ltr;text-align:left;font:13px/1.6 ui-monospace,Menlo,Consolas,monospace;background:var(--card);white-space:pre-wrap;overflow-wrap:anywhere}
+.busy{position:absolute;bottom:14px;inset-inline-start:14px;background:var(--ink);color:var(--bg);padding:8px 14px;border-radius:999px;font-size:13px;display:flex;align-items:center;gap:8px}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--acc);animation:pl 1s infinite alternate}
+@keyframes pl{to{opacity:.25}}
+@media(prefers-reduced-motion:reduce){.dot,.mic[aria-pressed=true]{animation:none}.dev,.tpl{transition:none}}
+/* accounts (server mode) */
+#authV{min-height:calc(100vh - 64px);display:grid;place-items:center;padding:28px 16px;background:#0d1015;background-image:radial-gradient(60% 70% at 50% 0%,rgba(43,80,255,.35),transparent 70%)}
+.acard{width:min(440px,100%);background:var(--card);color:var(--ink);border-radius:16px;padding:26px;box-shadow:0 24px 60px -24px rgba(0,0,0,.6)}
+.acard h1{font-size:26px;line-height:1.2;margin:0 0 6px}.acard p.sub{margin:0 0 18px;color:var(--mute)}
+.atabs{display:flex;gap:4px;background:var(--soft);padding:4px;border-radius:10px;margin-bottom:16px}
+.atabs button{flex:1;min-height:38px;border:0;border-radius:7px;background:transparent;color:var(--mute);font-weight:500}
+.atabs button[aria-selected=true]{background:var(--card);color:var(--ink);box-shadow:0 1px 2px rgba(0,0,0,.12)}
+.af{display:grid;gap:12px}
+.af label{display:grid;gap:5px;font-size:14px;color:var(--mute)}
+.af input,.dlg input,.dlg select{min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--card);padding:0 12px;font-size:16px;width:100%}
+.af input:focus,.dlg input:focus{border-color:var(--acc);outline:none;box-shadow:0 0 0 3px var(--tint)}
+.af .btn{width:100%;min-height:46px}
+.hp{position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden}
+.amsg{font-size:14px;border-radius:10px;padding:10px 12px;background:var(--badbg);color:var(--bad)}
+.amsg.ok{background:var(--tint);color:var(--acc)}
+.alink{background:none;border:0;color:var(--acc);padding:4px 0;font-size:14px;justify-self:start}
+.banner{display:flex;gap:12px;align-items:center;flex-wrap:wrap;background:var(--tint);color:var(--ink);border-radius:var(--r);padding:12px 16px;margin-bottom:14px}
+.banner span{flex:1 1 240px}
+.dlg{border:0;border-radius:16px;padding:0;width:min(720px,94vw);max-height:90vh;background:var(--card);color:var(--ink);box-shadow:0 30px 80px -20px rgba(0,0,0,.5)}
+.dlg::backdrop{background:rgba(10,12,16,.55)}
+.dlg header{position:static;min-height:0;padding:14px 18px}
+.dlg .body{padding:18px;overflow:auto;max-height:calc(90vh - 70px);display:grid;gap:22px}
+.dlg h3{margin:0 0 10px;font-size:17px}
+.dlg .grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.dlg label{display:grid;gap:5px;font-size:14px;color:var(--mute)}
+.meter{display:grid;gap:4px;font-size:14px}.meter .mbar{height:8px;border-radius:4px;background:var(--soft);overflow:hidden}.meter .mbar i{display:block;height:100%;background:var(--acc)}
+.htab{width:100%;border-collapse:collapse;font-size:14px}.htab th,.htab td{text-align:start;padding:8px 6px;border-bottom:1px solid var(--line)}.htab th{color:var(--mute);font-weight:500}
+.role{font-size:12px;padding:2px 8px;border-radius:999px;background:var(--tint);color:var(--acc)}
+@media(max-width:600px){.dlg .grid2{grid-template-columns:1fr}}
+@media(max-width:820px){#work{grid-template-columns:minmax(0,1fr);height:auto}.stage{order:-1}.view{height:64vh;padding:8px}aside{border-inline-end:0;border-top:1px solid var(--line)}#log{max-height:50vh}}
+@media(max-width:600px){.hide-s{display:none!important}.btn{padding:0 12px}header{gap:6px}#pname{flex-basis:120px}}
+</style>
+</head>
+<body>
+<header>
+  <button class="brand" id="homeB" type="button">
+    <svg viewBox="0 0 40 40" aria-hidden="true"><rect x="3" y="21" width="16" height="16" rx="4" fill="var(--acc)"/><rect x="21" y="21" width="16" height="16" rx="4" fill="currentColor"/><rect x="12" y="3" width="16" height="16" rx="4" fill="currentColor" opacity=".4"/></svg>
+    <span data-i="brand"></span>
+  </button>
+  <input id="pname" maxlength="60" hidden>
+  <div class="sp"></div>
+  <span id="wbtns" hidden class="row">
+    <button class="btn ghost hide-s" id="copy" type="button" data-i="copy"></button>
+    <button class="btn ghost" id="dl" type="button" hidden data-i="download"></button>
+    <button class="btn" id="toHome" type="button" data-i="projects"></button>
+  </span>
+  <a class="btn ghost" id="ctlL" href="/control" hidden data-i="control"></a>
+  <button class="btn" id="acctB" type="button" hidden></button>
+  <button class="btn ghost lang" id="langB" type="button"></button>
+</header>
+
+<div id="authV" hidden>
+  <div class="acard">
+    <h1 id="aT"></h1><p class="sub" id="aS"></p>
+    <div class="atabs" role="tablist" id="aTabs"><button type="button" role="tab" data-v="login" data-i="signIn"></button><button type="button" role="tab" data-v="register" data-i="signUp"></button></div>
+    <div class="amsg" id="aMsg" hidden role="alert"></div>
+    <form class="af" id="fLogin" data-v="login">
+      <label><span data-i="email"></span><input name="email" type="email" autocomplete="email" required dir="ltr"></label>
+      <label><span data-i="password"></span><input name="password" type="password" autocomplete="current-password" required dir="ltr"></label>
+      <button class="btn pri" data-i="signIn"></button>
+      <button class="alink" type="button" data-go="forgot" data-i="forgotQ"></button>
+    </form>
+    <form class="af" id="fReg" data-v="register" hidden>
+      <label><span data-i="fullName"></span><input name="name" autocomplete="name" required maxlength="80"></label>
+      <label><span data-i="email"></span><input name="email" type="email" autocomplete="email" required dir="ltr"></label>
+      <label><span data-i="password"></span><input name="password" type="password" autocomplete="new-password" required minlength="8" dir="ltr"></label>
+      <div class="hp" aria-hidden="true"><label>Website<input name="website" tabindex="-1" autocomplete="off"></label></div>
+      <small style="color:var(--mute)" data-i="pwRule"></small>
+      <button class="btn pri" data-i="signUp"></button>
+    </form>
+    <form class="af" id="fForgot" data-v="forgot" hidden>
+      <label><span data-i="email"></span><input name="email" type="email" autocomplete="email" required dir="ltr"></label>
+      <button class="btn pri" data-i="sendLink"></button>
+      <button class="alink" type="button" data-go="login" data-i="backSignIn"></button>
+    </form>
+    <form class="af" id="fReset" data-v="reset" hidden>
+      <label><span data-i="newPw"></span><input name="password" type="password" autocomplete="new-password" required minlength="8" dir="ltr"></label>
+      <label><span data-i="confirmPw"></span><input name="confirm" type="password" autocomplete="new-password" required minlength="8" dir="ltr"></label>
+      <small style="color:var(--mute)" data-i="pwRule"></small>
+      <button class="btn pri" data-i="savePw"></button>
+    </form>
+  </div>
+</div>
+
+<dialog class="dlg" id="acctD">
+  <header><b data-i="myAccount"></b><span class="role" id="dRole"></span><div class="sp"></div><button class="btn ghost" type="button" id="dClose" data-i="close"></button></header>
+  <div class="body">
+    <section><h3 data-i="profile"></h3>
+      <form id="fProf" class="af">
+        <div class="grid2"><label><span data-i="fullName"></span><input name="name" required maxlength="80"></label>
+        <label><span data-i="email"></span><input name="email" disabled dir="ltr"></label></div>
+        <label><span data-i="uiLang"></span><select name="lang"><option value="ar">العربية</option><option value="en">English</option></select></label>
+        <button class="btn pri" data-i="saveProf"></button><div class="amsg" hidden></div>
+      </form></section>
+    <section><h3 data-i="changePw"></h3>
+      <form id="fPw" class="af">
+        <div class="grid2"><label><span data-i="curPw"></span><input name="current" type="password" autocomplete="current-password" required dir="ltr"></label>
+        <label><span data-i="newPw"></span><input name="next" type="password" autocomplete="new-password" required minlength="8" dir="ltr"></label></div>
+        <button class="btn" data-i="savePw"></button><div class="amsg" hidden></div>
+      </form></section>
+    <section><h3 data-i="usage"></h3><div id="dUse" style="display:grid;gap:12px"></div></section>
+    <section><h3 data-i="history"></h3><div style="overflow-x:auto"><table class="htab" id="dHist"></table></div></section>
+    <section><button class="btn danger" type="button" id="logoutB" data-i="logout"></button></section>
+  </div>
+</dialog>
+
+<div id="home">
+  <section class="band hero"><div class="wrap">
+    <span class="kick" data-i="kick"></span>
+    <h1 data-i="h1"></h1>
+    <p data-i="sub"></p>
+    <form class="console" id="hf">
+      <textarea id="hq" data-ph="hph"></textarea>
+      <div class="row">
+        <span class="status" id="hs"></span>
+        <select id="hqual"><option value="default" data-i="fast"></option><option value="complex" data-i="deep"></option></select>
+        <button class="btn mic" type="button" data-mic="hq" aria-pressed="false"></button>
+        <button class="btn pri" type="submit" data-i="buildBtn"></button>
+      </div>
+    </form>
+  </div></section>
+  <section class="band"><div class="wrap">
+    <div class="sec"><h2 data-i="tplH"></h2><span data-i="tplS"></span></div>
+    <div class="grid" id="tpls"></div>
+  </div></section>
+  <section class="band" style="padding-top:0"><div class="wrap">
+    <div class="banner" id="importB" hidden><span id="importT"></span><button class="btn pri" type="button" id="importGo" data-i="importBtn"></button></div>
+    <div class="sec"><h2 data-i="projH"></h2></div>
+    <div class="grid" id="projs"></div>
+  </div></section>
+  <footer data-i="foot"></footer>
+</div>
+
+<main id="work" hidden>
+  <aside>
+    <div id="log" aria-live="polite"></div>
+    <form id="wf">
+      <textarea id="wq" data-ph="wph"></textarea>
+      <div class="row">
+        <span class="status" id="ws"></span>
+        <select id="wqual"><option value="default" data-i="fastS"></option><option value="complex" data-i="deepS"></option></select>
+        <button class="btn mic" type="button" data-mic="wq" aria-pressed="false"></button>
+        <button class="btn" id="stop" type="button" hidden data-i="stop"></button>
+        <button class="btn" id="resumeB" type="button" hidden data-i="resumeBtn"></button>
+        <button class="btn pri" id="go" type="submit" data-i="run"></button>
+      </div>
+    </form>
+  </aside>
+  <section class="stage">
+    <div class="bar">
+      <div class="seg" role="group"><button id="tPrev" aria-pressed="true" type="button" data-i="preview"></button><button id="tCode" aria-pressed="false" type="button" data-i="code"></button></div>
+      <div class="seg" role="group" id="devs"><button data-d="" aria-pressed="true" type="button" data-i="desk"></button><button data-d="tab" aria-pressed="false" type="button" data-i="tablet"></button><button data-d="phone" aria-pressed="false" type="button" data-i="phone"></button></div>
+      <div class="sp"></div>
+      <select id="ver"></select>
+      <button class="btn ghost" id="reload" type="button" data-i="restart"></button>
+    </div>
+    <div class="err" id="err" hidden><b data-i="errH"></b><code id="errT"></code><button class="btn pri" id="fix" type="button" data-i="fix"></button></div>
+    <div class="view"><div class="dev" id="dev">
+      <iframe id="fr" sandbox="allow-scripts allow-forms"></iframe>
+      <pre id="code" hidden></pre>
+      <div class="busy" id="busy" hidden><span class="dot"></span><span id="busyT"></span></div>
+    </div></div>
+  </section>
+</main>
+
+<script>
+{
+const $=s=>document.querySelector(s);
+const I={
+ar:{brand:"بنّاء",title:"بنّاء · منصة إنشاء التطبيقات",kick:"منصة إنشاء التطبيقات بالذكاء الاصطناعي",h1:"صِف تطبيقك، وشاهده يُبنى أمامك",sub:"اكتب فكرتك أو قلها بصوتك. يكتب Claude التطبيق كاملاً، ثم تعدّله بالمحادثة حتى يصبح كما تريد.",hph:"مثال: تطبيق لمحل ورد يعرض الباقات ويستقبل الطلبات مع موعد التوصيل…",fast:"بناء سريع",deep:"بناء متقن (أبطأ)",fastS:"سريع",deepS:"متقن",buildBtn:"ابنِ التطبيق",tplH:"ابدأ من قالب",tplS:"اضغط أي قالب ليُبنى فوراً، ثم عدّله كما تشاء",projH:"مشاريعي",none:"لا مشاريع بعد. صف فكرتك في الأعلى أو اختر قالباً.",open:"فتح",del:"حذف",delC:"تأكيد الحذف",vers:n=>n+(n==1?" إصدار":" إصدارات"),now:"الآن",min:n=>"قبل "+n+" دقيقة",hr:n=>"قبل "+n+" ساعة",foot:"بنّاء · ابنِ تطبيقك بالكلام",copy:"نسخ الكود",copied:"نُسخ ✓",copyFail:"انسخ من تبويب الكود",download:"تنزيل",dlOk:"تم ✓",dlFail:"لم يُنزَّل",projects:"مشاريعي",langB:"English",wph:"اطلب تعديلاً: أضف صفحة، غيّر الألوان، أصلح شيئاً…",stop:"إيقاف",run:"نفّذ",preview:"المعاينة",code:"الكود",desk:"حاسوب",tablet:"لوحي",phone:"هاتف",restart:"إعادة تشغيل",ver:"الإصدار",errH:"ظهر خطأ في التطبيق:",fix:"أصلحه تلقائياً",noApp:"لا يوجد تطبيق بعد.",writing:"يكتب الكود…",fixing:"يصلح الأخطاء…",chars:"حرف",needAccess:"البناء يحتاج الوصول إلى Claude. افتح الصفحة في Claude ووافق على طلب الإذن عند ظهوره.",bad:"لم يصل ملف صالح هذه المرة. أعد المحاولة أو صِغ الطلب بشكل آخر.",trunc:"\n(قد يكون الملف ناقصاً لطوله؛ اطلب تبسيطه إن ظهر خلل.)",notGranted:"لم يُمنح إذن الوصول إلى Claude، لذلك لا يمكن البناء.",rate:"طلبات كثيرة في وقت قصير. انتظر قليلاً ثم أعد المحاولة.",stopped:"أُوقف البناء.",failed:"تعذّر البناء: ",done:"تم البناء.",fixNote:"إصلاح أخطاء",empty:"اكتب وصف التطبيق أولاً.",newP:"مشروع جديد",unnamed:"مشروع بلا اسم",pname:"اسم المشروع",mic:"تحدّث بدلاً من الكتابة",signIn:"تسجيل الدخول",signUp:"إنشاء حساب",email:"البريد الإلكتروني",password:"كلمة المرور",fullName:"الاسم",forgotQ:"نسيت كلمة المرور؟",sendLink:"أرسل رابط الاستعادة",backSignIn:"العودة لتسجيل الدخول",newPw:"كلمة المرور الجديدة",confirmPw:"تأكيد كلمة المرور",savePw:"حفظ كلمة المرور",pwRule:"8 أحرف على الأقل، وتحتوي على حروف وأرقام.",
+ authT:{login:"مرحباً بعودتك",register:"أنشئ حسابك في بنّاء",forgot:"استعادة كلمة المرور",reset:"كلمة مرور جديدة"},authS:{login:"سجّل الدخول لتصل إلى مشاريعك.",register:"مشاريعك محفوظة في حسابك وتظهر على أي جهاز.",forgot:"أدخل بريدك وسنرسل لك رابطاً صالحاً لمدة 30 دقيقة.",reset:"اختر كلمة مرور جديدة لحسابك."},
+ forgotSent:"إن كان البريد مسجلاً لدينا، فقد أُرسل إليه رابط الاستعادة.",resetDone:"تم تغيير كلمة المرور. سجّل الدخول بها الآن.",pwMismatch:"كلمتا المرور غير متطابقتين.",
+ myAccount:"حسابي",close:"إغلاق",profile:"الملف الشخصي",uiLang:"لغة الواجهة",saveProf:"حفظ",saved:"حُفظ",changePw:"تغيير كلمة المرور",curPw:"كلمة المرور الحالية",usage:"الاستهلاك والحدود",history:"سجل عمليات البناء",logout:"تسجيل الخروج",
+ uToday:"عمليات بناء اليوم",uHour:"عمليات بناء آخر ساعة",uMonth:"استهلاك الذكاء الاصطناعي هذا الشهر (كلمات)",uExt:"خارجي",uInt:"داخلي",
+ hWhen:"الوقت",hProj:"المشروع",hStatus:"الحالة",hModels:"النماذج",js:{done:"تم",failed:"فشل",interrupted:"متوقف",running:"يعمل"},hNone:"لا توجد عمليات بعد.",resumeShort:"استكمال",openShort:"فتح",
+ importT:n=>"لديك "+n+" مشروع محفوظ في هذا المتصفح من قبل. انقلها إلى حسابك لتحفظ على الخادم وتظهر على أي جهاز.",importBtn:"نقل إلى حسابي",importing:"ينقل…",imported:n=>"نُقل "+n+" مشروع إلى حسابك.",admin:"مدير",user:"مستخدم",
+ E:{quota_hour:"وصلت إلى الحد المسموح من عمليات البناء في الساعة. حاول بعد قليل.",quota_day:"وصلت إلى الحد اليومي لعمليات البناء. يتجدد غداً.",quota_month:"وصلت إلى حد استهلاك الذكاء الاصطناعي لهذا الشهر. تواصل مع الإدارة لرفعه.",quota_concurrent:"لديك عملية بناء جارية. انتظر حتى تنتهي.",capacity:"المنصة مشغولة الآن بعدد كبير من عمليات البناء. حاول بعد دقيقة.",no_permission:"حسابك غير مسموح له ببناء التطبيقات. تواصل مع الإدارة.",rate_limited:"محاولات كثيرة في وقت قصير. انتظر قليلاً.",auth_required:"انتهت الجلسة. سجّل الدخول مجدداً.",archived:"هذا المشروع مؤرشف.",registration_closed:"التسجيل مغلق حالياً. اطلب حساباً من الإدارة.",bad_credentials:"البريد أو كلمة المرور غير صحيحة.",disabled:"هذا الحساب معطّل. تواصل مع الإدارة.",email_taken:"يوجد حساب بهذا البريد.",weak_password:"كلمة المرور يجب أن تكون 8 أحرف على الأقل وتحتوي على حروف وأرقام.",bad_email:"أدخل بريداً إلكترونياً صحيحاً.",bad_name:"أدخل اسمك.",bad_token:"رابط الاستعادة غير صالح أو انتهت صلاحيته.",csrf:"طلب غير مسموح.",net:"تعذّر الاتصال بالخادم."},control:"مركز التحكم",via:"يبني بـ ",switched:(a,b,r)=>"تعذّر "+a+" ("+r+")، فتابع "+b+" البناء من حيث توقف.",resumeBtn:"استكمال البناء",resumable:n=>"حُفظ ما كُتب حتى الآن ("+n+" حرف). اضغط «استكمال البناء» للمتابعة من حيث توقف.",noModel:"لا يوجد نموذج متاح الآن: كل النماذج الخارجية والداخلية متوقفة أو في فترة انتظار.",srvDown:"انقطع الاتصال بخادم بنّاء. ما كُتب محفوظ على الخادم.",reasons:{billing:"نفاد الرصيد",auth:"مفتاح غير صالح",rate:"ضغط على الخدمة",server:"خطأ في الخادم",network:"انقطاع الاتصال",bad_request:"طلب مرفوض"},
+ NA:"الإدخال الصوتي غير متاح هنا. يعمل في Chrome أو Edge على الحاسوب، أو في النافذة الرئيسية لتطبيق Claude لسطح المكتب، ولا يعمل في Safari أو Firefox أو تطبيق الجوال.",notReady:"الميكروفون لم يجهز بعد، انتظر ثانية ثم اضغط مرة أخرى.",starting:"يجهّز الميكروفون…",listening:"أستمع إليك… تكلّم، واضغط الميكروفون للإيقاف",finishing:"ينهي آخر الكلمات…",langNA:"هذه اللغة غير متاحة لحسابك؛ سأستخدم لغة متصفحك. اضغط الميكروفون مرة أخرى.",micFail:"تعذّر تشغيل الميكروفون: ",
+ M:{not_granted:"الميكروفون محظور. اسمح به من قائمة «الأذونات» أعلى الصفحة أو من إعدادات المتصفح ثم اضغط مرة أخرى.",dismissed:"أُغلق طلب الإذن. اضغط الميكروفون مرة أخرى ووافق.",rate_limited:"الميكروفون مشغول الآن، ربما في محادثة Claude. أغلقه هناك ثم أعد المحاولة.",upstream_error:"تعذّر الوصول إلى الميكروفون أو خدمة تحويل الكلام. تأكد من توصيله ثم أعد المحاولة.",no_gesture:"اضغط زر الميكروفون مباشرة لتشغيله.",time_limit:"انتهت مدة الاستماع. اضغط مرة أخرى للمتابعة.",hidden:"توقف الاستماع لأن الصفحة لم تعد ظاهرة."},
+ appLang:"اللغة الافتراضية للتطبيق: العربية واتجاه rtl، إلا إذا كُتب الطلب بلغة أخرى فاستخدمها.",ansLang:"اكتب سطري الاسم والملخص بالعربية."},
+en:{brand:"Bannaa",title:"Bannaa · App builder platform",kick:"AI-powered app builder",h1:"Describe your app, watch it get built",sub:"Type your idea or say it out loud. Claude writes the whole app, then you refine it in chat until it's exactly right.",hph:"e.g. An app for a flower shop that shows bouquets and takes orders with a delivery time…",fast:"Fast build",deep:"Thorough build (slower)",fastS:"Fast",deepS:"Thorough",buildBtn:"Build app",tplH:"Start from a template",tplS:"Pick any template to build it instantly, then make it yours",projH:"My projects",none:"No projects yet. Describe your idea above or pick a template.",open:"Open",del:"Delete",delC:"Confirm delete",vers:n=>n+(n==1?" version":" versions"),now:"just now",min:n=>n+" min ago",hr:n=>n+" h ago",foot:"Bannaa · Build apps by talking",copy:"Copy code",copied:"Copied ✓",copyFail:"Copy from the Code tab",download:"Download",dlOk:"Saved ✓",dlFail:"Not saved",projects:"My projects",langB:"العربية",wph:"Ask for a change: add a page, change colours, fix something…",stop:"Stop",run:"Send",preview:"Preview",code:"Code",desk:"Desktop",tablet:"Tablet",phone:"Phone",restart:"Restart",ver:"Version",errH:"The app hit an error:",fix:"Fix it automatically",noApp:"No app yet.",writing:"Writing code…",fixing:"Fixing errors…",chars:"chars",needAccess:"Building needs access to Claude. Open this page in Claude and allow access when asked.",bad:"No valid file came back this time. Try again or rephrase.",trunc:"\n(The file may be cut short; ask for a simpler version if something breaks.)",notGranted:"Access to Claude wasn't granted, so the app can't be built.",rate:"Too many requests at once. Wait a moment and try again.",stopped:"Build stopped.",failed:"Build failed: ",done:"Built.",fixNote:"Error fix",empty:"Describe the app first.",newP:"New project",unnamed:"Untitled project",pname:"Project name",mic:"Speak instead of typing",signIn:"Sign in",signUp:"Create account",email:"Email",password:"Password",fullName:"Name",forgotQ:"Forgot your password?",sendLink:"Send reset link",backSignIn:"Back to sign in",newPw:"New password",confirmPw:"Confirm password",savePw:"Save password",pwRule:"At least 8 characters, with letters and numbers.",
+ authT:{login:"Welcome back",register:"Create your Bannaa account",forgot:"Reset your password",reset:"Choose a new password"},authS:{login:"Sign in to reach your projects.",register:"Your projects live in your account and follow you to any device.",forgot:"Enter your email and we'll send a link valid for 30 minutes.",reset:"Pick a new password for your account."},
+ forgotSent:"If that email is registered, a reset link is on its way.",resetDone:"Password changed. Sign in with it now.",pwMismatch:"The passwords don't match.",
+ myAccount:"My account",close:"Close",profile:"Profile",uiLang:"Interface language",saveProf:"Save",saved:"Saved",changePw:"Change password",curPw:"Current password",usage:"Usage and limits",history:"Build history",logout:"Sign out",
+ uToday:"Builds today",uHour:"Builds in the last hour",uMonth:"AI usage this month (tokens)",uExt:"external",uInt:"internal",
+ hWhen:"When",hProj:"Project",hStatus:"Status",hModels:"Models",js:{done:"Done",failed:"Failed",interrupted:"Stopped",running:"Running"},hNone:"No builds yet.",resumeShort:"Resume",openShort:"Open",
+ importT:n=>n+" project(s) are saved in this browser from before. Move them to your account to keep them on the server and see them on any device.",importBtn:"Move to my account",importing:"Moving…",imported:n=>n+" project(s) moved to your account.",admin:"Admin",user:"User",
+ E:{quota_hour:"You've reached the hourly build limit. Try again shortly.",quota_day:"You've reached today's build limit. It resets tomorrow.",quota_month:"You've reached this month's AI usage limit. Ask an admin to raise it.",quota_concurrent:"You already have a build running. Wait for it to finish.",capacity:"The platform is busy with many builds. Try again in a minute.",no_permission:"Your account isn't allowed to build apps. Contact an admin.",rate_limited:"Too many attempts. Please wait a moment.",auth_required:"Your session ended. Please sign in again.",archived:"This project is archived.",registration_closed:"Sign-up is closed. Ask an admin for an account.",bad_credentials:"Email or password is incorrect.",disabled:"This account is disabled. Contact an admin.",email_taken:"An account with this email already exists.",weak_password:"Passwords need at least 8 characters with letters and numbers.",bad_email:"Enter a valid email address.",bad_name:"Enter your name.",bad_token:"This reset link is invalid or has expired.",csrf:"Request not allowed.",net:"Couldn't reach the server."},control:"Control Center",via:"Building with ",switched:(a,b,r)=>a+" failed ("+r+"), so "+b+" continued the build from where it stopped.",resumeBtn:"Resume build",resumable:n=>"Everything written so far is saved ("+n+" chars). Press Resume build to continue from where it stopped.",noModel:"No model is available right now: every external and internal model is down or cooling down.",srvDown:"Lost the connection to the Bannaa server. What was written is saved on the server.",reasons:{billing:"out of credit",auth:"invalid key",rate:"service busy",server:"server error",network:"connection lost",bad_request:"request rejected"},
+ NA:"Voice input isn't available here. It works in Chrome or Edge on a computer, or in the Claude desktop app's main window, not in Safari, Firefox or the mobile app.",notReady:"The microphone isn't ready yet. Wait a second and press again.",starting:"Starting microphone…",listening:"Listening… speak, then press the mic to stop",finishing:"Finishing the last words…",langNA:"This language isn't available for your account; using your browser's language. Press the mic again.",micFail:"Couldn't start the microphone: ",
+ M:{not_granted:"The microphone is blocked. Allow it from the Permissions menu at the top or your browser settings, then press again.",dismissed:"The permission prompt was closed. Press the mic again and allow it.",rate_limited:"The microphone is busy, maybe in a Claude chat. Close it there and try again.",upstream_error:"Couldn't reach the microphone or speech service. Check it's connected and try again.",no_gesture:"Press the mic button directly to start it.",time_limit:"Listening time is up. Press again to continue.",hidden:"Listening stopped because the page was hidden."},
+ appLang:"Default app language: English, left-to-right, unless the request is written in another language; then use that language.",ansLang:"Write the Name and Summary lines in English."}};
+const ICONS={bag:"M6 8h12l-1 12H7L6 8zM9 8a3 3 0 0 1 6 0",cal:"M4 6h16v14H4zM4 10h16M8 3v4M16 3v4",cols:"M4 4h4v16H4zM10 4h4v10h-4zM16 4h4v13h-4z",plate:"M12 3a9 9 0 1 0 0 18a9 9 0 0 0 0-18zM12 8a4 4 0 1 0 0 8a4 4 0 0 0 0-8z",chart:"M4 20h16M6 16l4-5 3 3 5-7",quiz:"M9 9a3 3 0 1 1 4 2.8c-.6.3-1 .9-1 1.6V14M12 18h.01M12 3a9 9 0 1 0 0 18a9 9 0 0 0 0-18z",web:"M3 5h18v14H3zM3 9h18M6 7h.01M9 7h.01",check:"M12 3a9 9 0 1 0 0 18a9 9 0 0 0 0-18zM8 12l3 3 5-6"};
+const TPL=[
+{i:"bag",ar:["متجر إلكتروني","منتجات وسلة مشتريات وإتمام طلب","متجر إلكتروني لبيع العطور: صفحة منتجات بفلترة حسب الفئة والسعر، صفحة تفاصيل منتج، سلة مشتريات بكميات، وصفحة إتمام الطلب."],en:["Online store","Products, cart and checkout","An online perfume store: product grid with category and price filters, product detail page, cart with quantities, and a checkout page."]},
+{i:"cal",ar:["حجز مواعيد","خدمات وأوقات متاحة وتأكيد","تطبيق حجز مواعيد لصالون حلاقة: اختيار الخدمة والحلاق واليوم والوقت المتاح، ثم شاشة تأكيد، وقائمة حجوزاتي مع الإلغاء."],en:["Bookings","Services, time slots, confirmation","A barbershop booking app: choose service, barber, day and an available slot, then a confirmation screen and a My bookings list with cancel."]},
+{i:"cols",ar:["إدارة مهام","أعمدة بالسحب والإفلات","لوحة إدارة مهام بثلاثة أعمدة (جديد، قيد التنفيذ، منجز) بالسحب والإفلات، مع أولوية وتاريخ استحقاق وبحث."],en:["Task board","Drag-and-drop columns","A task board with three columns (To do, In progress, Done) with drag and drop, priority, due dates and search."]},
+{i:"plate",ar:["منيو مطعم","قائمة طعام وطلب للطاولة","منيو رقمي لمطعم سعودي شعبي: أقسام، رسومات أطباق بـSVG، إضافة للطلب مع ملاحظات، ومجموع الفاتورة مع ضريبة 15%."],en:["Restaurant menu","Digital menu and table orders","A digital menu for a casual restaurant: sections, SVG dish illustrations, add to order with notes, and a bill total with 15% VAT."]},
+{i:"chart",ar:["لوحة مبيعات","مؤشرات ورسوم بيانية","لوحة تحكم مبيعات لمتجر: بطاقات مؤشرات، رسم بياني خطي للمبيعات الشهرية بـSVG، وجدول آخر الطلبات مع بحث وفرز."],en:["Sales dashboard","KPIs and charts","A store sales dashboard: KPI cards, an SVG line chart of monthly sales, and a recent-orders table with search and sorting."]},
+{i:"quiz",ar:["اختبار معلومات","أسئلة ومؤقت ونقاط","لعبة اختبار معلومات عامة من عشرة أسئلة بخيارات متعددة، مع مؤقت لكل سؤال وعداد نقاط وشاشة نتيجة نهائية."],en:["Trivia quiz","Questions, timer and score","A ten-question multiple-choice general knowledge quiz with a per-question timer, score counter and a final results screen."]},
+{i:"web",ar:["صفحة هبوط","موقع تعريفي لشركة ناشئة","صفحة هبوط احترافية لتطبيق توصيل ناشئ: قسم رئيسي، مزايا، طريقة العمل، باقات الأسعار، أسئلة شائعة، ونموذج تواصل."],en:["Landing page","A startup's marketing site","A polished landing page for a delivery startup: hero, features, how it works, pricing plans, FAQ and a contact form."]},
+{i:"check",ar:["متتبع عادات","عادات يومية وسلاسل إنجاز","متتبع عادات يومية: إضافة عادة، تعليم الإنجاز لكل يوم في تقويم أسبوعي، سلسلة الأيام المتتالية، ونسبة الإنجاز."],en:["Habit tracker","Daily habits and streaks","A daily habit tracker: add habits, tick each day on a weekly grid, track streaks and completion rate."]}];
+const DEMO=`<!DOCTYPE html>
+<html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>مصروفاتي</title>
+<style>body{margin:0;font:16px/1.5 system-ui,sans-serif;background:#f3f5f2;color:#14201a}.w{max-width:520px;margin:auto;padding:22px}h1{margin:0 0 4px;font-size:28px}.t{font-size:44px;font-weight:700;color:#0d7a4f;margin:6px 0 18px}form{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:18px}input,select,button{font:inherit;padding:12px;border-radius:10px;border:1px solid #c9d3cc;background:#fff}button{grid-column:1/-1;background:#0d7a4f;color:#fff;border:0;font-weight:700}.c{display:flex;justify-content:space-between;padding:10px 0 2px}.b{height:8px;background:#0d7a4f;border-radius:4px}li{list-style:none;display:flex;justify-content:space-between;padding:8px 0;color:#4a5a50;border-bottom:1px solid #dde4df}ul{padding:0}</style></head><body><div class="w">
+<h1>مصروفات الشهر</h1><div class="t" id="tot"></div>
+<form id="f"><input id="a" type="number" min="1" placeholder="المبلغ (ريال)" required><select id="k"><option>طعام</option><option>مواصلات</option><option>فواتير</option><option>ترفيه</option></select><input id="d" placeholder="الوصف" style="grid-column:1/-1"><button>إضافة مصروف</button></form>
+<div id="cats"></div><h3>آخر العمليات</h3><ul id="l"></ul></div>
+<script>
+var x=[{a:420,k:"طعام",d:"تموينات الأسبوع"},{a:150,k:"مواصلات",d:"وقود"},{a:310,k:"فواتير",d:"الكهرباء"},{a:95,k:"ترفيه",d:"سينما"},{a:180,k:"طعام",d:"عشاء عائلي"}];
+function e(s){var d=document.createElement("span");d.textContent=s;return d.innerHTML}
+function r(){var t=0,g={};x.forEach(function(i){t+=i.a;g[i.k]=(g[i.k]||0)+i.a});document.getElementById("tot").textContent=t.toLocaleString("ar-SA")+" ريال";var m=Math.max.apply(null,Object.values(g));
+document.getElementById("cats").innerHTML=Object.keys(g).map(function(k){return '<div class="c"><span>'+k+'</span><b>'+g[k].toLocaleString("ar-SA")+'</b></div><div class="b" style="width:'+(g[k]/m*100)+'%"></div>'}).join("");
+document.getElementById("l").innerHTML=x.slice().reverse().map(function(i){return "<li>"+e(i.d||i.k)+"<b>"+i.a+"</b></li>"}).join("")}
+document.getElementById("f").onsubmit=function(v){v.preventDefault();var a=+document.getElementById("a").value;if(!a)return;x.push({a:a,k:document.getElementById("k").value,d:document.getElementById("d").value});this.reset();r()};r();
+<\/script></body></html>`;
+const ERRJS=`<script>(function(){function s(m){try{parent.postMessage({bannaaErr:String(m).slice(0,400)},"*")}catch(e){}}window.addEventListener("error",function(e){s((e.message||"Error")+(e.lineno?" (line "+e.lineno+")":""))});window.addEventListener("unhandledrejection",function(e){s("Promise: "+((e.reason&&e.reason.message)||e.reason))})})();<\/script>`;
+const RULES=`You are a senior web app engineer inside the "Bannaa" app-builder platform. You build complete, working, launch-ready apps.
+Answer format (mandatory):
+Line 1: "Name: " then a short catchy app name (2-3 words).
+Line 2: "Summary: " then one or two sentences describing what you built or changed.
+Then immediately ONE complete HTML document starting with <!DOCTYPE html>. No markdown fences, nothing after it.
+Build rules:
+- All CSS and JavaScript inline. No external resources at all (no CDNs, web fonts or image URLs). Use inline SVG or CSS for images and icons.
+- Modern, professional design like a real shipped product, fully responsive, colours that fit the subject, system-ui font, realistic sample data.
+- Multi-screen apps use in-page navigation (tabs or a menu) in the same file.
+- Real interactivity: every button works, input validation, empty states, in-page success messages.
+- State in JavaScript variables only; no localStorage or cookies. Never use alert, confirm or prompt; build in-page dialogs.
+- Clean, error-free code; insert user text with textContent.`;
+const KEY="bannaa.v2";
+let D;
+try{D=JSON.parse(localStorage.getItem(KEY)||"null")}catch(e){D=null}
+if(!D||!Array.isArray(D.projects))D={projects:[{id:"demo",name:"مصروفاتي",base:"تطبيق بسيط لتتبع مصروفاتي الشهرية حسب الفئة",updated:Date.now(),versions:[{html:DEMO,note:"مثال جاهز"}],cur:0,msgs:[{r:"user",t:"تطبيق بسيط لتتبع مصروفاتي الشهرية حسب الفئة"},{r:"ai",t:"جاهز: إدخال المصروف مع الفئة، والمجموع الكلي، وشريط لكل فئة، وقائمة آخر العمليات.",v:1}]}],qual:"default"};
+if(!D.lang)D.lang="ar";
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(D))}catch(e){}};
+const t=k=>I[D.lang][k];
+let P=null,sample=null,ctrl=null,busy=false,errs=[];
+const cu=n=>window.claude&&window.claude.use?window.claude.use(n):Promise.resolve(null);
+cu("sample").then(s=>{sample=s}).catch(()=>{});
+/* Server mode: when this page is served by the Bannaa server, builds go through its Model Router
+   (external models with automatic failover to the internal ones). Otherwise the page keeps using Claude directly. */
+let serverMode=false;
+let ME=null,SP=[];const VH={};/* signed-in user, server project list, version html cache */
+if(/^https?:$/.test(location.protocol)){
+  // Hide the home screen until we know whether a Bannaa server (with accounts) is serving this page.
+  $("#home").hidden=true;const plain=()=>{if(!serverMode)$("#home").hidden=false};
+  try{fetch("/api/health",{signal:AbortSignal.timeout(2500)}).then(r=>r.ok?r.json():null).then(j=>{if(j&&j.service==="bannaa"){serverMode=true;bootServer()}else plain()}).catch(plain)}catch(e){plain()}}
+let downloads=null;cu("downloads").then(d=>{downloads=d;$("#dl").hidden=!d}).catch(()=>{});
+const ago=ts=>{const m=Math.round((Date.now()-ts)/60000);return m<1?t("now"):m<60?t("min")(m):m<1440?t("hr")(Math.round(m/60)):new Date(ts).toLocaleDateString(D.lang=="ar"?"ar-SA":"en-GB")};
+const svg=d=>'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="'+d+'"/></svg>';
+/* ---------- language ---------- */
+function applyLang(){
+  const L=D.lang,h=document.documentElement;h.lang=L;h.dir=L=="ar"?"rtl":"ltr";document.title=t("title");
+  document.querySelectorAll("[data-i]").forEach(e=>{e.textContent=t(e.dataset.i)});
+  document.querySelectorAll("[data-ph]").forEach(e=>{e.placeholder=t(e.dataset.ph);e.setAttribute("aria-label",t(e.dataset.ph))});
+  $("#langB").textContent=t("langB");$("#langB").lang=L=="ar"?"en":"ar";
+  $("#pname").setAttribute("aria-label",t("pname"));
+  mics.forEach(b=>{b.title=t("mic");b.setAttribute("aria-label",t("mic"))});
+  micLang=L;
+  if(P){renderLog();renderVer();if(!cur())renderStage()}else renderHome()}
+/* ---------- home ---------- */
+function renderHome(){
+  const T=$("#tpls");T.textContent="";
+  TPL.forEach(x=>{const [n,d,p]=x[D.lang];const b=document.createElement("button");b.type="button";b.className="tpl";
+    const i=document.createElement("span");i.className="ico";i.innerHTML=svg(ICONS[x.i]);
+    const nb=document.createElement("b");nb.textContent=n;const s=document.createElement("span");s.textContent=d;
+    b.append(i,nb,s);b.onclick=()=>create(p,n);T.appendChild(b)});
+  const G=$("#projs");G.textContent="";
+  if(serverMode&&ME)return renderServerProjects(G);
+  const ps=D.projects.slice().sort((a,b)=>b.updated-a.updated);
+  if(!ps.length){const d=document.createElement("div");d.className="none";d.textContent=t("none");G.appendChild(d);return}
+  ps.forEach(p=>{const c=document.createElement("div");c.className="card";
+    const th=document.createElement("div");th.className="thumb";th.title=t("open");
+    const v=p.versions[p.cur];if(v){const f=document.createElement("iframe");f.setAttribute("sandbox","allow-scripts");f.setAttribute("tabindex","-1");f.setAttribute("aria-hidden","true");f.srcdoc=v.html;th.appendChild(f)}
+    th.onclick=()=>open(p.id);
+    const m=document.createElement("div");m.className="meta";const n=document.createElement("b");n.textContent=p.name;const s=document.createElement("small");s.textContent=t("vers")(p.versions.length)+" · "+ago(p.updated);m.append(n,s);
+    const a=document.createElement("div");a.className="acts";
+    const o=document.createElement("button");o.className="btn";o.type="button";o.textContent=t("open");o.onclick=()=>open(p.id);
+    const x=document.createElement("button");x.className="btn ghost danger";x.type="button";x.textContent=t("del");
+    x.onclick=()=>{if(x.dataset.c){D.projects=D.projects.filter(q=>q.id!=p.id);save();renderHome()}else{x.dataset.c=1;x.textContent=t("delC");setTimeout(()=>{x.dataset.c="";x.textContent=t("del")},3000)}};
+    a.append(o,x);c.append(th,m,a);G.appendChild(c)})}
+function showHome(){if(busy)return;if(serverMode&&!ME)return showAuth("login");$("#home").hidden=false;$("#work").hidden=true;$("#pname").hidden=true;$("#wbtns").hidden=true;$("#fr").srcdoc="";P=null;renderHome();scrollTo(0,0)}
+function create(prompt,name){
+  if(serverMode){if(!ME)return showAuth("login");P={id:"p"+Date.now().toString(36)+Math.random().toString(36).slice(2,6),name:name||t("newP"),base:prompt,updated:Date.now(),versions:[],cur:0,msgs:[],server:true};showWork();build(prompt);return}
+  const p={id:"p"+Date.now(),name:name||t("newP"),base:prompt,updated:Date.now(),versions:[],cur:0,msgs:[]};
+  D.projects.push(p);save();open(p.id);build(prompt)}
+function open(id){
+  if(serverMode)return openServer(id);
+  P=D.projects.find(p=>p.id==id);if(!P)return;
+  showWork()}
+function showWork(){$("#home").hidden=true;$("#authV").hidden=true;$("#work").hidden=false;$("#pname").hidden=false;$("#wbtns").hidden=false;
+  $("#wqual").value=D.qual||"default";renderLog();renderStage();setTab("prev");scrollTo(0,0)}
+/* ---------- workspace ---------- */
+function cur(){return P&&P.versions[P.cur]}
+function renderLog(){const L=$("#log");L.textContent="";
+  const rsn=k=>(t("reasons")[k]||k);
+  P.msgs.forEach(m=>{const d=document.createElement("div");d.className="m "+m.r;
+    d.textContent=m.k=="switch"?t("switched")(m.from,m.to,rsn(m.reason)):m.k=="error"?(m.kind=="unavailable"?t("noModel"):t("failed")+(m.t||""))+(m.keptChars?"\n"+t("resumable")(m.keptChars):""):(m.r=="ai"&&!m.t?t("done"):m.t);
+    if(m.v){const s=document.createElement("span");s.className="v";s.textContent=t("ver")+" "+m.v+(m.model?" · "+m.model:"");d.appendChild(s)}L.appendChild(d)});
+  L.scrollTop=L.scrollHeight}
+function inject(h){if(/<head[^>]*>/i.test(h))return h.replace(/<head[^>]*>/i,m=>m+ERRJS);if(/<!DOCTYPE[^>]*>/i.test(h))return h.replace(/<!DOCTYPE[^>]*>/i,m=>m+ERRJS);return ERRJS+h}
+function renderVer(){const sel=$("#ver");sel.textContent="";sel.setAttribute("aria-label",t("ver"));
+  P.versions.forEach((x,i)=>{const o=document.createElement("option");o.value=i;o.textContent=t("ver")+" "+(i+1)+" · "+(x.note||"").slice(0,24)+(x.model?" · "+x.model:"");sel.appendChild(o)});
+  sel.disabled=!P.versions.length;if(P.versions.length)sel.value=P.cur}
+function renderStage(){
+  const v=cur();errs=[];$("#err").hidden=true;
+  if(v&&v.html==null&&P.server){loadHtml(P,v).then(()=>{if(cur()===v)renderStage()});return}
+  $("#fr").srcdoc=v?inject(v.html):'<!DOCTYPE html><html><body style="margin:0;height:100vh;display:grid;place-items:center;font:17px system-ui;color:#8a929c">'+(D.lang=="ar"?"لا يوجد تطبيق بعد.":"No app yet.")+'</body></html>';
+  $("#fr").title=t("preview");
+  if(!busy)$("#code").textContent=v?v.html:"";
+  $("#resumeB").hidden=busy||!(serverMode&&P.job);renderVer();$("#copy").disabled=$("#dl").disabled=!v;$("#pname").value=P.name}
+function setTab(x){$("#tPrev").setAttribute("aria-pressed",x=="prev");$("#tCode").setAttribute("aria-pressed",x=="code");$("#fr").hidden=x!="prev";$("#code").hidden=x!="code"}
+function setBusy(b){busy=b;$("#resumeB").hidden=b||!(serverMode&&P&&P.job);$("#go").disabled=b;$("#stop").hidden=!b;$("#busy").hidden=!b;$("#wq").disabled=b;$("#fix").disabled=b}
+window.addEventListener("message",e=>{
+  if(!e.data||!e.data.bannaaErr||e.source!==$("#fr").contentWindow||busy)return;
+  if(errs.length<5&&!errs.includes(e.data.bannaaErr))errs.push(e.data.bannaaErr);
+  $("#errT").textContent=errs.join("\n");$("#err").hidden=false});
+function parse(s){
+  s=s.replace(/```(?:html)?/gi,"");const i=s.search(/<!DOCTYPE html|<html/i);if(i<0)return null;
+  const head=s.slice(0,i);let html=s.slice(i).trim();
+  const e=html.toLowerCase().lastIndexOf("</html>");if(e>0)html=html.slice(0,e+7);
+  const nm=(head.match(/(?:Name|اسم)\s*[:：]\s*(.+)/i)||[])[1],sm=(head.match(/(?:Summary|ملخص)\s*[:：]\s*([\s\S]+)/i)||[])[1];
+  return{html,name:nm&&nm.trim().slice(0,40),sum:(sm||t("done")).trim()}}
+async function build(req,isFix){
+  if(busy||!P)return;
+  if(!isFix)P.msgs.push({r:"user",t:req});
+  renderLog();
+  if(serverMode)return serverRun("/api/build",{project:{id:P.id,name:P.name,base:P.base},request:req,isFix:!!isFix,lang:D.lang},isFix,req);
+  if(!sample){P.msgs.push({r:"sys",t:t("needAccess")});renderLog();save();return}
+  const prev=cur(),hist=P.msgs.filter(m=>m.r=="user").slice(-6,-1).map(m=>"- "+m.t).join("\n");
+  const R=RULES+"\n- "+t("appLang")+"\n- "+t("ansLang");
+  const content=prev
+    ?R+"\n\nOriginal app idea: "+P.base+(hist?"\nEarlier requests already done:\n"+hist:"")+"\n\nCurrent code:\n"+prev.html+"\n\n"+(isFix?"These runtime errors appeared. Fix their causes without changing the look or features, and return the full file:\n"+req:"Change the app as requested below, keep everything that works, and return the full file:\n"+req)
+    :R+"\n\nBuild this app:\n"+req;
+  setBusy(true);setTab("code");$("#code").textContent="";$("#busyT").textContent=isFix?t("fixing"):t("writing");$("#err").hidden=true;
+  ctrl=new AbortController();
+  try{
+    const r=await sample(content,{cache:false,signal:ctrl.signal,modelTier:D.qual||"default",
+      onText:({text})=>{const c=$("#code");c.textContent=text;c.scrollTop=c.scrollHeight;$("#busyT").textContent=(isFix?t("fixing"):t("writing"))+" "+text.length.toLocaleString(D.lang=="ar"?"ar-SA":"en-US")+" "+t("chars")}});
+    const p=parse(r.text||"");
+    if(!p)P.msgs.push({r:"sys",t:t("bad")});
+    else{
+      if(r.truncated)p.sum+=t("trunc");
+      P.versions.push({html:p.html,note:isFix?t("fixNote"):req});P.cur=P.versions.length-1;
+      if(P.versions.length==1&&p.name)P.name=p.name;
+      P.msgs.push({r:"ai",t:p.sum,v:P.versions.length});P.updated=Date.now();setTab("prev")}
+  }catch(e){const c=e&&e.code;
+    P.msgs.push({r:"sys",t:c=="not_granted"?t("notGranted"):c=="rate_limited"?t("rate"):(e&&e.name=="AbortError")||c=="aborted"?t("stopped"):t("failed")+((e&&e.message)||"?")});
+    setTab("prev")}
+  setBusy(false);ctrl=null;save();renderLog();renderStage()}
+async function serverRun(url,body,isFix,req){
+  const proj=P;let got=false;
+  setBusy(true);setTab("code");$("#code").textContent="";$("#busyT").textContent=isFix?t("fixing"):t("writing");$("#err").hidden=true;
+  ctrl=new AbortController();
+  const rsn=k=>(t("reasons")[k]||k);
+  const onEv=ev=>{
+    if(ev.type=="job"){proj.job=ev.jobId;save()}
+    else if(ev.type=="model")$("#busyT").textContent=t("via")+ev.label;
+    else if(ev.type=="switch"){const a=ev.fromLabel||ev.from,b=ev.toLabel||ev.to;proj.msgs.push({r:"sys",t:t("switched")(a,b,rsn(ev.reason))});renderLog()}
+    else if(ev.type=="text"){const c=$("#code");c.textContent=ev.text;c.scrollTop=c.scrollHeight}
+    else if(ev.type=="done"){got=true;proj.job=null;
+      proj.versions.push({html:ev.html,note:isFix?t("fixNote"):(req||"").slice(0,80),model:ev.model.label});proj.cur=proj.versions.length-1;
+      if(ev.name&&proj.versions.length==1)proj.name=ev.name;
+      proj.msgs.push({r:"ai",t:(ev.summary||t("done"))+(ev.truncated?t("trunc"):""),v:proj.versions.length,model:ev.model.label});proj.updated=Date.now();setTab("prev")}
+    else if(ev.type=="error"){got=true;
+      if(ev.resumable&&ev.jobId)proj.job=ev.jobId;
+      proj.msgs.push({r:"sys",t:(ev.kind=="unavailable"?t("noModel"):t("failed")+ev.message)+(ev.resumable&&ev.keptChars?"\n"+t("resumable")(ev.keptChars):"")})}
+    if(ev.type=="model"){(proj._labels||(proj._labels={}))[ev.id]=ev.label}
+  };
+  try{
+    const r=await fetch(url,{method:"POST",headers:{"content-type":"application/json","x-bannaa":"1"},body:JSON.stringify(body||{}),signal:ctrl.signal});
+    if(!(r.headers.get("content-type")||"").includes("event-stream")){
+      const j=await r.json().catch(()=>({}));got=true;
+      proj.msgs.push({r:"sys",t:errText(j)});
+      if(r.status==401){setBusy(false);ctrl=null;return showAuth("login",errText(j))}
+      throw {handled:true}}
+    const rd=r.body.getReader(),dec=new TextDecoder();let buf="";
+    for(;;){const x=await rd.read();if(x.done)break;buf+=dec.decode(x.value,{stream:true});let i;
+      while((i=buf.indexOf("\n\n"))>=0){const blk=buf.slice(0,i);buf=buf.slice(i+2);if(blk.startsWith("data: ")){try{onEv(JSON.parse(blk.slice(6)))}catch(e){}}}}
+    if(!got)proj.msgs.push({r:"sys",t:t("srvDown")});
+  }catch(e){if(!(e&&e.handled))proj.msgs.push({r:"sys",t:e&&e.name=="AbortError"?t("stopped")+(proj.job?"\n"+t("resumable")("…"):""):t("srvDown")})}
+  setBusy(false);ctrl=null;
+  if(proj.server){await syncProject(proj);refreshList()}else save();
+  if(P===proj){renderLog();renderStage()}}
+/* ---------- accounts & server projects (server mode only) ---------- */
+function errText(j){return (j&&j.code&&t("E")[j.code])||(j&&j.error)||t("E").net}
+async function api(path,opt={}){
+  const h={...(opt.body!==undefined?{"content-type":"application/json"}:{}),...(opt.method&&opt.method!="GET"?{"x-bannaa":"1"}:{})};
+  let r;try{r=await fetch(path,{method:opt.method||"GET",headers:h,body:opt.body!==undefined?JSON.stringify(opt.body):undefined,credentials:"same-origin"})}catch(e){throw {code:"net",message:t("E").net}}
+  const ct=r.headers.get("content-type")||"";const data=ct.includes("json")?await r.json().catch(()=>({})):await r.text();
+  if(!r.ok){const err={status:r.status,code:data&&data.code,message:errText(data)};if(r.status==401&&!opt.noRedirect)showAuth("login",err.message);throw err}
+  return data}
+async function bootServer(){
+  const tok=new URLSearchParams(location.search).get("reset");
+  if(tok){resetToken=tok;history.replaceState(null,"",location.pathname);return showAuth("reset")}
+  try{const m=await api("/api/me",{noRedirect:true});await signedIn(m.user)}catch(e){showAuth("login")}}
+let resetToken="",authView="login";
+async function signedIn(u){
+  ME=u;$("#authV").hidden=true;$("#acctB").hidden=false;$("#acctB").textContent=u.name;$("#ctlL").hidden=u.role!="admin";
+  if(u.lang&&u.lang!=D.lang){D.lang=u.lang;save();applyLang()}
+  await refreshList();$("#home").hidden=false;$("#work").hidden=true;renderHome();checkImport()}
+async function refreshList(){if(!ME)return;try{SP=await api("/api/projects")}catch(e){SP=[]}if(!$("#home").hidden)renderHome()}
+function showAuth(v,msg){
+  authView=v;P=null;ME=v=="reset"?ME:null;
+  $("#home").hidden=true;$("#work").hidden=true;$("#authV").hidden=false;$("#acctB").hidden=true;$("#ctlL").hidden=true;$("#pname").hidden=true;$("#wbtns").hidden=true;
+  $("#aT").textContent=t("authT")[v];$("#aS").textContent=t("authS")[v];$("#aTabs").hidden=!(v=="login"||v=="register");
+  document.querySelectorAll("#aTabs button").forEach(b=>b.setAttribute("aria-selected",b.dataset.v==v));
+  document.querySelectorAll("#authV form").forEach(f=>f.hidden=f.dataset.v!=v);
+  authMsg(msg||"");const first=document.querySelector('#authV form[data-v="'+v+'"] input');if(first)setTimeout(()=>first.focus(),0)}
+function authMsg(m,ok){const e=$("#aMsg");e.textContent=m;e.hidden=!m;e.classList.toggle("ok",!!ok)}
+function renderServerProjects(G){
+  const ps=SP.slice().sort((a,b)=>b.updated-a.updated);
+  if(!ps.length){const d=document.createElement("div");d.className="none";d.textContent=t("none");G.appendChild(d);return}
+  ps.forEach(p=>{const c=document.createElement("div");c.className="card";
+    const th=document.createElement("div");th.className="thumb";th.title=t("open");th.onclick=()=>open(p.id);
+    if(p.cur){const k=p.id+":"+p.cur;const put=h=>{const f=document.createElement("iframe");f.setAttribute("sandbox","allow-scripts");f.setAttribute("tabindex","-1");f.setAttribute("aria-hidden","true");f.srcdoc=h;th.appendChild(f)};
+      if(VH[k]!=null)put(VH[k]);else api("/api/projects/"+encodeURIComponent(p.id)+"/versions/"+p.cur).then(h=>{VH[k]=h;put(h)}).catch(()=>{})}
+    const m=document.createElement("div");m.className="meta";const n=document.createElement("b");n.textContent=p.name;const sm=document.createElement("small");sm.textContent=t("vers")(p.versions)+" · "+ago(p.updated)+(p.lastModel?" · "+p.lastModel:"");m.append(n,sm);
+    const a=document.createElement("div");a.className="acts";
+    const o=document.createElement("button");o.className="btn";o.type="button";o.textContent=t("open");o.onclick=()=>open(p.id);
+    const x=document.createElement("button");x.className="btn ghost danger";x.type="button";x.textContent=t("del");
+    x.onclick=async()=>{if(x.dataset.c){try{await api("/api/projects/"+encodeURIComponent(p.id)+"/archive",{method:"POST",body:{}});await refreshList()}catch(e){}}else{x.dataset.c=1;x.textContent=t("delC");setTimeout(()=>{x.dataset.c="";x.textContent=t("del")},3000)}};
+    a.append(o,x);c.append(th,m,a);G.appendChild(c)})}
+function fromServer(pr,old){
+  const vs=(pr.versionList||[]).map(v=>({n:v.n,note:v.note,model:v.model,html:VH[pr.id+":"+v.n]!=null?VH[pr.id+":"+v.n]:null}));
+  return {id:pr.id,name:pr.name,base:pr.base,updated:pr.updated,versions:vs,cur:Math.max(0,(pr.cur||vs.length)-1),msgs:pr.msgs||[],server:true,job:old?old.job:null}}
+async function openServer(id,resumeJob){
+  if(busy)return;
+  try{const pr=await api("/api/projects/"+encodeURIComponent(id));P=fromServer(pr);
+    const pend=await api("/api/projects/"+encodeURIComponent(id)+"/jobs").catch(()=>[]);
+    const j=resumeJob?pend.find(x=>x.id==resumeJob):pend.find(x=>x.status=="failed"||x.status=="interrupted");P.job=j?j.id:null;
+    showWork();if(resumeJob&&P.job)serverRun("/api/jobs/"+P.job+"/resume",{},false,"")}
+  catch(e){if(e.status!=401)alertMsg(e.message)}}
+async function syncProject(proj){try{const pr=await api("/api/projects/"+encodeURIComponent(proj.id));const fresh=fromServer(pr,proj);
+  for(const v of proj.versions)if(v.html!=null&&v.n)VH[proj.id+":"+v.n]=v.html;
+  fresh.versions.forEach((v,i)=>{if(v.html==null&&proj.versions[i]&&proj.versions[i].html!=null)v.html=proj.versions[i].html});
+  Object.assign(proj,fresh)}catch(e){}}
+async function loadHtml(proj,v){const k=proj.id+":"+v.n;if(VH[k]==null)VH[k]=await api("/api/projects/"+encodeURIComponent(proj.id)+"/versions/"+v.n).catch(()=>"");v.html=VH[k]}
+function alertMsg(m){const e=$("#hs");if(e)e.textContent=m}
+function checkImport(){const done=(D.imported||{})[ME.id];const n=D.projects.filter(p=>p.versions&&p.versions.length).length;
+  $("#importB").hidden=!n||!!done;if(n)$("#importT").textContent=t("importT")(n)}
+$("#importGo").onclick=async()=>{const b=$("#importGo");b.disabled=true;b.textContent=t("importing");let n=0;
+  for(const p of D.projects.filter(p=>p.versions&&p.versions.length)){
+    try{await api("/api/projects/import",{method:"POST",body:{id:p.id,name:p.name,base:p.base,versions:p.versions.map(v=>({html:v.html,note:v.note,model:v.model})),msgs:p.msgs}});n++}catch(e){}}
+  (D.imported||(D.imported={}))[ME.id]=Date.now();save();$("#importT").textContent=t("imported")(n);b.hidden=true;await refreshList()};
+/* auth forms */
+document.querySelectorAll("#aTabs button").forEach(b=>b.onclick=()=>showAuth(b.dataset.v));
+document.querySelectorAll("#authV [data-go]").forEach(b=>b.onclick=()=>showAuth(b.dataset.go));
+const fd=f=>Object.fromEntries(new FormData(f));
+const busyForm=(f,on)=>f.querySelectorAll("button,input").forEach(x=>x.disabled=on);
+$("#fLogin").addEventListener("submit",async e=>{e.preventDefault();const f=e.target;const v=fd(f);busyForm(f,true);authMsg("");
+  try{const r=await api("/api/auth/login",{method:"POST",body:v,noRedirect:true});f.reset();await signedIn(r.user)}catch(err){authMsg(err.message)}busyForm(f,false)});
+$("#fReg").addEventListener("submit",async e=>{e.preventDefault();const f=e.target;const v=fd(f);busyForm(f,true);authMsg("");
+  try{const r=await api("/api/auth/register",{method:"POST",body:{...v,lang:D.lang},noRedirect:true});f.reset();if(r.user)await signedIn(r.user)}catch(err){authMsg(err.message)}busyForm(f,false)});
+$("#fForgot").addEventListener("submit",async e=>{e.preventDefault();const f=e.target;const v=fd(f);busyForm(f,true);
+  try{await api("/api/auth/forgot",{method:"POST",body:v,noRedirect:true});authMsg(t("forgotSent"),true)}catch(err){authMsg(err.message)}busyForm(f,false)});
+$("#fReset").addEventListener("submit",async e=>{e.preventDefault();const f=e.target;const v=fd(f);if(v.password!==v.confirm){authMsg(t("pwMismatch"));return}busyForm(f,true);
+  try{await api("/api/auth/reset",{method:"POST",body:{token:resetToken,password:v.password},noRedirect:true});f.reset();showAuth("login");authMsg(t("resetDone"),true)}catch(err){authMsg(err.message)}busyForm(f,false)});
+/* account dialog */
+const dmsg=(f,m,ok)=>{const e=f.querySelector(".amsg");e.textContent=m;e.hidden=!m;e.classList.toggle("ok",!!ok)};
+async function openAcct(){
+  let me;try{me=await api("/api/me")}catch(e){return}
+  ME=me.user;const fp=$("#fProf");fp.name.value=ME.name;fp.email.value=ME.email;fp.lang.value=ME.lang||D.lang;dmsg(fp,"");dmsg($("#fPw"),"");
+  $("#dRole").textContent=t(ME.role=="admin"?"admin":"user");
+  const U=me.usage,L=me.limits,meter=(label,val,max,extra)=>{const w=max?Math.min(100,Math.round(val/max*100)):0;const d=document.createElement("div");d.className="meter";
+    const top=document.createElement("div");top.textContent=label+": "+val.toLocaleString(D.lang=="ar"?"ar-SA":"en-US")+" / "+max.toLocaleString(D.lang=="ar"?"ar-SA":"en-US")+(extra||"");
+    const bar=document.createElement("div");bar.className="mbar";const i=document.createElement("i");i.style.width=w+"%";bar.appendChild(i);d.append(top,bar);return d};
+  $("#dUse").replaceChildren(meter(t("uHour"),U.buildsLastHour,L.buildsPerHour),meter(t("uToday"),U.buildsToday,L.buildsPerDay),
+    meter(t("uMonth"),U.tokensMonth,L.tokensPerMonth," ("+t("uExt")+" "+U.extTokensMonth.toLocaleString(D.lang=="ar"?"ar-SA":"en-US")+" · "+t("uInt")+" "+U.intTokensMonth.toLocaleString(D.lang=="ar"?"ar-SA":"en-US")+")"));
+  const jobs=await api("/api/me/jobs").catch(()=>[]);const T=$("#dHist");
+  if(!jobs.length){T.replaceChildren(Object.assign(document.createElement("tr"),{textContent:t("hNone")}))}
+  else{const names=Object.fromEntries(SP.map(p=>[p.id,p.name]));const th=document.createElement("tr");[t("hWhen"),t("hProj"),t("hStatus"),t("hModels"),""].forEach(x=>{const c=document.createElement("th");c.textContent=x;th.appendChild(c)});
+    T.replaceChildren(th,...jobs.slice(0,50).map(j=>{const tr=document.createElement("tr");
+      [new Date(j.created).toLocaleString(D.lang=="ar"?"ar-SA":"en-GB",{dateStyle:"short",timeStyle:"short"}),names[j.projectId]||j.projectId,(t("js")[j.status]||j.status)+(j.version?" · v"+j.version:""),(j.models||[]).join(" → ")].forEach(x=>{const c=document.createElement("td");c.textContent=x;tr.appendChild(c)});
+      const c=document.createElement("td");const b=document.createElement("button");b.className="btn";b.type="button";
+      const can=(j.status=="failed"||j.status=="interrupted")&&names[j.projectId];b.textContent=can?t("resumeShort"):t("openShort");b.disabled=!names[j.projectId];
+      b.onclick=()=>{$("#acctD").close();openServer(j.projectId,can?j.id:null)};c.appendChild(b);tr.appendChild(c);return tr}))}
+  $("#acctD").showModal()}
+$("#acctB").onclick=openAcct;$("#dClose").onclick=()=>$("#acctD").close();
+$("#fProf").addEventListener("submit",async e=>{e.preventDefault();const f=e.target;
+  try{const r=await api("/api/me",{method:"PUT",body:{name:f.name.value,lang:f.lang.value}});ME=r.user;$("#acctB").textContent=ME.name;dmsg(f,t("saved"),true);if(ME.lang!=D.lang){D.lang=ME.lang;save();applyLang()}}catch(err){dmsg(f,err.message)}});
+$("#fPw").addEventListener("submit",async e=>{e.preventDefault();const f=e.target;
+  try{await api("/api/me/password",{method:"POST",body:{current:f.current.value,next:f.next.value}});f.reset();dmsg(f,t("saved"),true)}catch(err){dmsg(f,err.message)}});
+$("#logoutB").onclick=async()=>{try{await api("/api/auth/logout",{method:"POST",body:{},noRedirect:true})}catch(e){}$("#acctD").close();SP=[];showAuth("login")};
+/* ---------- dictation ---------- */
+let dict=null,dictReady=false,micLang=D.lang,useLang=true,target=null,baseText="";
+const MIC='<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8.5" y="2.5" width="7" height="12" rx="3.5" fill="currentColor"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3.5M8.5 21.5h7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
+const mics=[...document.querySelectorAll("[data-mic]")];
+mics.forEach(b=>{b.innerHTML=MIC});
+const say=x=>{const e=target=="hq"?$("#hs"):$("#ws");if(e)e.textContent=x};
+function paint(on){mics.forEach(b=>{b.setAttribute("aria-pressed",!!(on&&b.dataset.mic==target));b.style.opacity=dict?"":".5"})}
+cu("dictation").then(d=>{dictReady=true;dict=d;paint(false);if(!d)return;
+  d.onPartial(({text})=>{if(!target)return;const p=(text||"").trim();$("#"+target).value=baseText+(baseText&&p?" ":"")+p});
+  d.onFinal(({text})=>{if(!target)return;const x=(text||"").trim();if(!x)return;baseText+=(baseText?" ":"")+x;$("#"+target).value=baseText});
+  d.onState(({state,reason})=>{const on=state!="idle";paint(on);
+    if(state=="starting")say(t("starting"));else if(state=="listening")say(t("listening"));else if(state=="finishing")say(t("finishing"));
+    else{if(target&&baseText)$("#"+target).value=baseText;say(reason&&t("M")[reason]?t("M")[reason]:"")}})
+}).catch(()=>{dictReady=true;paint(false)});
+mics.forEach(b=>b.onclick=()=>{
+  const prev=target;target=b.dataset.mic;
+  if(!dict){say(dictReady?t("NA"):t("notReady"));return}
+  if(dict.active()){dict.stop().catch(()=>{});if(prev==target)return}
+  if(busy)return;
+  baseText=$("#"+target).value.trim();
+  dict.start(useLang?{language:micLang}:undefined).catch(e=>{const c=e&&e.code;
+    if(c=="unavailable"&&useLang){useLang=false;say(t("langNA"));return}
+    if(c=="unavailable"){say(t("NA"));return}if(c=="stopped")return;
+    say(t("M")[c]||t("micFail")+((e&&e.message)||c||"?"))})});
+const stopMic=()=>{if(dict&&dict.active())dict.stop().catch(()=>{})};
+/* ---------- events ---------- */
+$("#hqual").value=D.qual||"default";
+$("#hqual").onchange=e=>{D.qual=e.target.value;save()};
+$("#wqual").onchange=e=>{D.qual=e.target.value;$("#hqual").value=D.qual;save()};
+$("#hf").addEventListener("submit",e=>{e.preventDefault();stopMic();const q=$("#hq").value.trim();if(!q){$("#hs").textContent=t("empty");$("#hq").focus();return}$("#hq").value="";baseText="";create(q)});
+$("#wf").addEventListener("submit",e=>{e.preventDefault();stopMic();const q=$("#wq").value.trim();if(!q)return;$("#wq").value="";baseText="";build(q)});
+for(const id of["#hq","#wq"])$(id).addEventListener("keydown",e=>{if(e.key=="Enter"&&!e.shiftKey&&!e.isComposing){e.preventDefault();$(id=="#hq"?"#hf":"#wf").requestSubmit()}});
+$("#stop").onclick=()=>{if(serverMode&&P&&P.job)fetch("/api/jobs/"+P.job+"/cancel",{method:"POST",headers:{"x-bannaa":"1"}}).catch(()=>{});if(ctrl)ctrl.abort()};
+$("#resumeB").onclick=()=>{if(!busy&&P&&P.job)serverRun("/api/jobs/"+P.job+"/resume",{},false,"")};
+$("#fix").onclick=()=>{if(errs.length)build(errs.join("\n"),true)};
+$("#tPrev").onclick=()=>setTab("prev");$("#tCode").onclick=()=>setTab("code");
+document.querySelectorAll("#devs button").forEach(b=>b.onclick=()=>{const d=$("#dev");d.classList.remove("tab","phone");if(b.dataset.d)d.classList.add(b.dataset.d);document.querySelectorAll("#devs button").forEach(x=>x.setAttribute("aria-pressed",x==b))});
+$("#ver").onchange=e=>{P.cur=+e.target.value;if(P.server){const v=cur();api("/api/projects/"+encodeURIComponent(P.id),{method:"PUT",body:{cur:v.n}}).catch(()=>{})}else save();renderStage()};
+$("#reload").onclick=()=>renderStage();
+$("#pname").onchange=e=>{if(!P)return;P.name=e.target.value.trim()||t("unnamed");if(P.server&&P.versions.length)api("/api/projects/"+encodeURIComponent(P.id),{method:"PUT",body:{name:P.name}}).then(refreshList).catch(()=>{});else save()};
+$("#homeB").onclick=showHome;$("#toHome").onclick=showHome;
+$("#langB").onclick=()=>{stopMic();D.lang=D.lang=="ar"?"en":"ar";useLang=true;save();applyLang();if(serverMode&&ME)api("/api/me",{method:"PUT",body:{lang:D.lang}}).catch(()=>{});if(!$("#authV").hidden)showAuth(authView)};
+$("#copy").onclick=async()=>{const v=cur();if(!v)return;const b=$("#copy");try{await navigator.clipboard.writeText(v.html);b.textContent=t("copied")}catch(e){b.textContent=t("copyFail");setTab("code")}setTimeout(()=>b.textContent=t("copy"),1800)};
+$("#dl").onclick=async()=>{const v=cur();if(!v||!downloads)return;const b=$("#dl");
+  const fn=(P.name||"app").replace(/[\\/:*?"<>|]+/g,"-").trim()+".html";
+  try{await downloads.save({filename:fn,data:v.html});b.textContent=t("dlOk")}catch(e){b.textContent=t("dlFail")}setTimeout(()=>b.textContent=t("download"),1800)};
+applyLang();
+}
+</script>
+</body>
+</html>

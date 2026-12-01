@@ -1,0 +1,31 @@
+# Bannaa Cloud edge: HTTPS for the platform, every published app and verified custom domains.
+# Certificates come from Let's Encrypt automatically (free). On-demand certificates are only
+# issued for hosts the app host confirms it serves (the "ask" endpoint), so nobody can make
+# this server request certificates for arbitrary domains.
+{
+	email {$ACME_EMAIL}
+	on_demand_tls {
+		ask http://app-host:8091/ask
+	}
+}
+
+# The platform itself (accounts, editor, Control Center)
+{$PLATFORM_DOMAIN} {
+	encode zstd gzip
+	reverse_proxy bannaa:8080
+}
+
+# Published apps: <slug>.{$APPS_DOMAIN} and customers' own domains.
+# For many apps, switch to a wildcard certificate with a DNS-provider plugin to stay far
+# below Let's Encrypt rate limits (see deploy/CLOUD.md).
+https:// {
+	tls {
+		on_demand
+	}
+	encode zstd gzip
+	reverse_proxy app-host:8090
+}
+
+http:// {
+	redir https://{host}{uri} permanent
+}

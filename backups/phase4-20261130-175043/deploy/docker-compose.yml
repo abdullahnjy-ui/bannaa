@@ -1,0 +1,96 @@
+# Bannaa on one GPU server: the platform + a self-hosted coding model on vLLM.
+# Usage (on the GPU server, from the repository root):
+#   cp deploy/.env.example deploy/.env      # then edit it
+#   cp server/config/models.example.json server/config/models.json
+#   docker compose -f deploy/docker-compose.yml --env-file deploy/.env up -d
+services:
+  vllm:
+    # Pin an exact, tested version tag here before going to production.
+    # The model card requires vLLM >= 0.15.0. Pin the exact tag you tested.
+    image: ${VLLM_IMAGE:-vllm/vllm-openai:v0.15.0}
+    restart: unless-stopped
+    ipc: host
+    environment:
+      - HF_TOKEN=${HF_TOKEN:-}
+    volumes:
+      - hf-cache:/root/.cache/huggingface
+    command:
+      - --model=${MODEL}
+      - --served-model-name=${SERVED_MODEL_NAME}
+      - --max-model-len=${MAX_MODEL_LEN:-65536}
+      - --gpu-memory-utilization=${GPU_MEMORY_UTILIZATION:-0.90}
+      - --tensor-parallel-size=${TENSOR_PARALLEL_SIZE:-1}
+      # Only the Bannaa server holds this key: nothing else may use the GPU server.
+      - --api-key=${VLLM_API_KEY}
+      - --enable-prefix-caching
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    healthcheck:
+      test: ["CMD-SHELL", "python3 -c \"import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=4)\""]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 900s   # first start downloads and loads tens of GB of weights
+
+  bannaa:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    # The platform starts even if vLLM is still loading or down: the router simply
+    # uses the external model until the internal one reports healthy.
+    depends_on:
+      - vllm
+    environment:
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
+      - VLLM_API_KEY=${VLLM_API_KEY}
+      - GPU_AGENT_TOKEN=${GPU_AGENT_TOKEN}
+      - SERVED_MODEL_NAME=${SERVED_MODEL_NAME}
+      - ADMIN_TOKEN=${ADMIN_TOKEN:-}
+      - ADMIN_EMAIL=${ADMIN_EMAIL}
+      - ADMIN_PASSWORD=${ADMIN_PASSWORD}
+      - ADMIN_NAME=${ADMIN_NAME:-Admin}
+      - PUBLIC_URL=${PUBLIC_URL:-}
+      - TRUST_PROXY=${TRUST_PROXY:-0}
+      - MAIL_WEBHOOK_URL=${MAIL_WEBHOOK_URL:-}
+      - MAIL_WEBHOOK_AUTH=${MAIL_WEBHOOK_AUTH:-}
+    ports:
+      - "${BANNAA_PORT:-8080}:8080"
+    volumes:
+      - bannaa-data:/data
+      - ../server/config/models.json:/app/server/config/models.json:ro
+    deploy:
+      resources:
+        reservations:
+          devices:
+            # "utility" only exposes nvidia-smi so the Control Center can read GPU memory and load.
+            - driver: nvidia
+              count: all
+              capabilities: [utility]
+
+  # Reads nvidia-smi, CPU, RAM and disk on the GPU server for the Control Center (read-only, token-protected).
+  gpu-agent:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    command: ["node", "gpu-agent/agent.js"]
+    environment:
+      - GPU_AGENT_TOKEN=${GPU_AGENT_TOKEN}
+      - PORT=9400
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [utility]
+
+volumes:
+  hf-cache:
+  bannaa-data:
