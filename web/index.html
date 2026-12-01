@@ -713,6 +713,8 @@ async function signedIn(u){
 async function refreshList(){if(!ME)return;try{SP=await api("/api/projects")}catch(e){SP=[]}if(!$("#home").hidden)renderHome()}
 function showAuth(v,msg){
   authView=v;P=null;ME=v=="reset"?ME:null;
+  /* nothing of the previous account stays in this tab */
+  SP=[];for(const k in VH)delete VH[k];try{CL=null;$("#projs").textContent="";$("#fr").srcdoc="";$("#code").textContent=""}catch(e){}
   closeSide();$("#menuB").hidden=true;$("#home").hidden=true;$("#work").hidden=true;$("#authV").hidden=false;$("#acctB").hidden=true;$("#ctlL").hidden=true;$("#pcL").hidden=true;$("#pname").hidden=true;$("#wbtns").hidden=true;
   $("#aT").textContent=t("authT")[v];$("#aS").textContent=t("authS")[v];$("#aTabs").hidden=!(v=="login"||v=="register");
   document.querySelectorAll("#aTabs button").forEach(b=>b.setAttribute("aria-selected",b.dataset.v==v));
@@ -748,12 +750,10 @@ async function syncProject(proj){try{const pr=await api("/api/projects/"+encodeU
   Object.assign(proj,fresh)}catch(e){}}
 async function loadHtml(proj,v){const k=proj.id+":"+v.n;if(VH[k]==null)VH[k]=await api("/api/projects/"+encodeURIComponent(proj.id)+"/versions/"+v.n).catch(()=>"");v.html=VH[k]}
 function alertMsg(m){const e=$("#hs");if(e)e.textContent=m}
-function checkImport(){const done=(D.imported||{})[ME.id];const n=D.projects.filter(p=>p.versions&&p.versions.length).length;
-  $("#importB").hidden=!n||!!done;if(n)$("#importT").textContent=t("importT")(n)}
-$("#importGo").onclick=async()=>{const b=$("#importGo");b.disabled=true;b.textContent=t("importing");let n=0;
-  for(const p of D.projects.filter(p=>p.versions&&p.versions.length)){
-    try{await api("/api/projects/import",{method:"POST",body:{id:p.id,name:p.name,base:p.base,versions:p.versions.map(v=>({html:v.html,note:v.note,model:v.model})),msgs:p.msgs}});n++}catch(e){}}
-  (D.imported||(D.imported={}))[ME.id]=Date.now();save();$("#importT").textContent=t("imported")(n);b.hidden=true;await refreshList()};
+/* Tenant isolation: projects kept in this browser are never offered to, or copied into, a signed-in account.
+   A browser can be shared by several people (or by the administrator and a subscriber), so device storage
+   is not proof of ownership. Each account sees only what the server holds for it. */
+function checkImport(){$("#importB").hidden=true}
 /* ---------- Bannaa Cloud: publish & manage ---------- */
 let CL=null;
 async function cloudState(){CL=await api("/api/cloud");paintLive();return CL}
