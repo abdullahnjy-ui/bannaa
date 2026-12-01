@@ -159,6 +159,7 @@ class Auth {
     const ok = await verifyPassword(String(password || ''), u ? u.pass : DUMMY_HASH);
     if (!u || !ok) return { ok: false, reason: 'bad_credentials', user: u ? this.pub(u) : null };
     if (u.status !== 'active') return { ok: false, reason: 'disabled', user: this.pub(u) };
+    if (this.needsActivation(u)) return { ok: false, reason: 'email_not_verified', user: this.pub(u) };
     this.db.prepare('UPDATE users SET last_login=? WHERE id=?').run(now(), u.id);
     return { ok: true, user: this.pub(u) };
   }
@@ -175,7 +176,7 @@ class Auth {
     const s = this.db.prepare('SELECT * FROM sessions WHERE token_hash=?').get(sha(token));
     if (!s || s.expires < now()) return null;
     const u = this.row(s.user_id);
-    if (!u || u.status !== 'active') return null;
+    if (!u || u.status !== 'active' || this.needsActivation(u)) return null;
     return this.pub(u);
   }
   destroySession(token) { if (token) this.db.prepare('DELETE FROM sessions WHERE token_hash=?').run(sha(token)); }
@@ -208,6 +209,10 @@ class Auth {
 
   // ---------- email activation ----------
   verificationRequired() { return this.getSetting('emailVerification', 'required') !== 'off'; }
+  /** A subscriber who has not opened the activation email yet: no sign-in at all while activation is required. */
+  needsActivation(row) { return !!row && row.role !== 'admin' && row.email_verified === 0 && this.verificationRequired(); }
+  /** Public "send me the activation email again", by address. */
+  pendingByEmail(email) { const u = this.db.prepare('SELECT * FROM users WHERE email=?').get(String(email || '').trim().toLowerCase()); return u && u.status === 'active' && this.needsActivation(u) ? this.pub(u) : null; }
   issueVerify(userId) {
     const token = crypto.randomBytes(32).toString('base64url');
     this.db.prepare('UPDATE verifies SET used=1 WHERE user_id=?').run(userId); // only the newest link works
@@ -219,6 +224,7 @@ class Auth {
     if (!r || r.used || r.expires < now()) throw new AuthError('bad_token', 'رابط التفعيل غير صالح أو انتهت مدته. اطلب رابطاً جديداً من حسابك.');
     this.db.prepare('UPDATE users SET email_verified=1, updated=? WHERE id=?').run(now(), r.user_id);
     this.db.prepare('UPDATE verifies SET used=1 WHERE user_id=?').run(r.user_id);
+    this.db.prepare('DELETE FROM sessions WHERE user_id=?').run(r.user_id); // a fresh sign-in starts from the link
     return this.get(r.user_id);
   }
   setVerified(userId, v) { this.db.prepare('UPDATE users SET email_verified=?, updated=? WHERE id=?').run(v ? 1 : 0, now(), userId); return this.get(userId); }

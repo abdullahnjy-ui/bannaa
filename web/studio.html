@@ -245,6 +245,8 @@ td.act{white-space:nowrap;text-align:end}
   .btn.danger{color:var(--bad)} .btn.danger:hover{border-color:var(--bad)}
   .vbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 22px;background:#2a2108;border-bottom:1px solid #5a4510;color:#fcd98a;font-size:14px}
   .vbar span{margin-inline-end:auto}
+  .checkmail{display:flex;flex-direction:column;align-items:flex-start;gap:8px;padding:14px;border:1px solid var(--line2);border-radius:var(--r2);background:var(--panel2);margin-top:8px}
+  .checkmail p{color:var(--mute);font-size:14px;line-height:1.7}
 </style>
 </head>
 <body>
@@ -338,6 +340,13 @@ td.act{white-space:nowrap;text-align:end}
             <button class="btn pri" type="submit" id="aGo" style="width:100%;margin-top:10px">تسجيل الدخول</button>
             <button type="button" class="linkbtn" id="forgotLink">نسيت كلمة المرور؟</button>
           </form>
+          <div class="checkmail" id="checkMail" hidden>
+            <svg class="ic"><use href="#i-mail"/></svg>
+            <b>تحقّق من بريدك</b>
+            <p id="checkMailT"></p>
+            <button class="btn sm" type="button" id="checkResend"><svg class="ic sm"><use href="#i-send"/></svg>أعد إرسال رسالة التفعيل</button>
+            <button type="button" class="linkbtn" id="checkBack">العودة لتسجيل الدخول</button>
+          </div>
           <form id="forgotForm" hidden>
             <p>اكتب بريد حسابك، وسنرسل إليه رابطاً لتعيين كلمة مرور جديدة (صالح 30 دقيقة).</p>
             <input id="fEmail" type="email" placeholder="البريد الإلكتروني" autocomplete="username" required style="margin-top:8px">
@@ -594,12 +603,10 @@ $("authForm").onsubmit = async (ev) => {
     const body = { email: $("aEmail").value.trim(), password: $("aPass").value };
     if (authTab === "register") body.name = $("aName").value.trim() || body.email.split("@")[0];
     const r = await api(authTab === "register" ? "/api/auth/register" : "/api/auth/login", { method: "POST", body });
-    $("aPass").value = ""; await loadMe();
-    if (authTab !== "register") toast("تم تسجيل الدخول");
-    else if (!r.activation) toast("أُنشئ حسابك وسُجّل دخولك");
-    else if (r.activation.sent) toast("أُنشئ حسابك. أرسلنا رسالة تفعيل إلى " + r.activation.to + " — افتحها لتفعيل حسابك.");
-    else toast("أُنشئ حسابك، لكن تعذّر إرسال رسالة التفعيل الآن. سيفعّل المدير حسابك، أو اطلب الرسالة لاحقاً من الشريط في الأعلى.");
-  } catch (e) { toast(e.message); }
+    $("aPass").value = "";
+    if (r.pendingActivation) return showCheckMail(r.email, r.activation && r.activation.sent ? "sent" : r.activation && r.activation.reason === "mail_not_configured" ? "no_mail" : "failed");
+    await loadMe(); toast(authTab === "register" ? "أُنشئ حسابك وسُجّل دخولك" : "تم تسجيل الدخول");
+  } catch (e) { if (e.code === "email_not_verified") return showCheckMail((e.data && e.data.email) || $("aEmail").value.trim(), "login"); toast(e.message); }
 };
 $("navOut").onclick = async () => { try { await api("/api/auth/logout", { method: "POST", body: {} }); } catch (e) {} ME = null; paintMe(); newApp(); if (location.hash === "#dashboard") loadDashboard(); toast("تم تسجيل الخروج"); };
 
@@ -1222,16 +1229,26 @@ $("forgotForm").onsubmit = async (ev) => {
 };
 const RESET = new URLSearchParams(location.search).get("reset");
 const VERIFY = new URLSearchParams(location.search).get("verify");
+let checkEmail = "";
+function showCheckMail(email, why) {
+  checkEmail = email; $("authForm").hidden = true; $("checkMail").hidden = false;
+  $("checkMailT").textContent = why === "sent" ? "أرسلنا رسالة تفعيل إلى " + email + ". افتح الرابط الذي فيها لتفعيل حسابك وتسجيل دخولك. لا يمكن استخدام الحساب قبل ذلك. (تفقّد الرسائل غير المرغوبة أيضاً)"
+    : why === "login" ? "حسابك " + email + " غير مفعّل بعد. افتح رسالة التفعيل في بريدك، أو اطلب رسالة جديدة."
+    : why === "no_mail" ? "أُنشئ حسابك (" + email + ") لكن إرسال البريد غير مُعدّ في المنصة بعد، فلم تصلك رسالة التفعيل. سيفعّل المدير حسابك، أو أعد المحاولة لاحقاً."
+    : "أُنشئ حسابك (" + email + ") لكن تعذّر إرسال رسالة التفعيل الآن. أعد المحاولة بعد قليل.";
+}
+$("checkBack").onclick = () => { $("checkMail").hidden = true; $("authForm").hidden = false; };
+$("checkResend").onclick = async (ev) => { const b = ev.currentTarget; b.disabled = true;
+  try { const r = await api("/api/auth/verify/resend", { method: "POST", body: { email: checkEmail } });
+    toast(r.problem === "mail_not_configured" ? "إرسال البريد غير مُعدّ في المنصة بعد. تواصل مع الإدارة." : r.problem ? "تعذّر الإرسال الآن، حاول بعد قليل." : "إن كان الحساب بانتظار التفعيل فقد أُرسلت رسالة جديدة إلى " + checkEmail); }
+  catch (e) { toast(e.message); } finally { b.disabled = false; } };
 $("verifyResend").onclick = async (ev) => { const b = ev.currentTarget; b.disabled = true;
-  try { const r = await api("/api/auth/verify/resend", { method: "POST", body: {} });
-    if (r.already) { toast("حسابك مفعّل"); await loadMe(); }
-    else if (r.activation && r.activation.sent) toast("أُرسلت رسالة تفعيل جديدة إلى " + r.activation.to);
-    else toast("تعذّر إرسال الرسالة الآن. تواصل مع إدارة المنصة لتفعيل حسابك."); }
+  try { await api("/api/auth/verify/resend", { method: "POST", body: { email: ME ? ME.email : "" } }); toast("أُرسلت رسالة تفعيل جديدة إلى بريدك"); }
   catch (e) { toast(e.message); } finally { b.disabled = false; } };
 async function handleVerifyLink() {
   if (!VERIFY) return;
   history.replaceState(null, "", location.pathname + location.hash); // the link is single-use: do not keep it in the address bar
-  try { const r = await api("/api/auth/verify", { method: "POST", body: { token: VERIFY } }); toast("فُعّل حسابك (" + r.email + "). يمكنك الآن البناء والاشتراك."); }
+  try { const r = await api("/api/auth/verify", { method: "POST", body: { token: VERIFY } }); toast("فُعّل حسابك (" + r.email + ")" + (r.signedIn ? " وسُجّل دخولك. يمكنك الآن البناء والاشتراك." : ".")); }
   catch (e) { toast(e.message); }
 }
 $("resetForm").onsubmit = async (ev) => {

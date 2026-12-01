@@ -243,22 +243,36 @@ function createApp({
       try {
         const u = await auth.register({ email: b.email, name: b.name, password: b.password, lang: b.lang });
         auth.log('register', { userId: u.id, email: u.email, ip });
-        const activation = auth.verificationRequired() ? await sendActivation(req, u) : null;
+        if (auth.verificationRequired() && u.role !== 'admin') {
+          // No session until the address is proven: the account cannot be used with a fake email.
+          const activation = await sendActivation(req, u);
+          return json(res, 201, { pendingActivation: true, email: u.email, activation });
+        }
         const s = auth.createSession(u.id, ip, req.headers['user-agent']);
-        return json(res, 201, { user: u, ...(activation ? { activation } : {}) }, { 'set-cookie': setSession(s.token, s.maxAge) });
+        return json(res, 201, { user: u }, { 'set-cookie': setSession(s.token, s.maxAge) });
       } catch (e) { return fail(res, e); }
     }
     if (p === '/api/auth/verify' && m === 'POST') {
       const b = await body(req, 16 * 1024);
       const r = limiter.hit(`verify-ip:${ip}`, 30, 3600000); if (!r.ok) return limited(res, r, 'activation attempts');
-      try { const u = auth.verifyEmail(b.token); auth.log('email_verified', { userId: u.id, email: u.email, ip }); return json(res, 200, { ok: true, email: u.email }); }
+      try {
+        const u = auth.verifyEmail(b.token); auth.log('email_verified', { userId: u.id, email: u.email, ip });
+        if (u.status !== 'active') return json(res, 200, { ok: true, email: u.email, signedIn: false });
+        const ss = auth.createSession(u.id, ip, req.headers['user-agent']); // the link signs them in
+        return json(res, 200, { ok: true, email: u.email, signedIn: true }, { 'set-cookie': setSession(ss.token, ss.maxAge) });
+      }
       catch (e) { return fail(res, e); }
     }
     if (p === '/api/auth/verify/resend' && m === 'POST') {
-      if (!user) return json(res, 401, { error: 'Please sign in.', code: 'auth_required' });
-      if (user.emailVerified !== false) return json(res, 200, { ok: true, already: true });
-      const r = limiter.hit(`verify-resend:${user.id}`, 3, 3600000); if (!r.ok) return limited(res, r, 'activation emails');
-      return json(res, 200, { ok: true, activation: await sendActivation(req, user) });
+      // by email address (the account cannot sign in yet). Same answer whether or not it exists.
+      const b = await body(req, 16 * 1024);
+      const email = String(b.email || '').trim().toLowerCase();
+      const r1 = limiter.hit(`verify-resend-ip:${ip}`, 10, 3600000), r2 = limiter.hit(`verify-resend:${email}`, 3, 3600000);
+      if (!r1.ok || !r2.ok) return limited(res, r1.ok ? r2 : r1, 'activation emails');
+      const u = auth.pendingByEmail(email);
+      if (!u) return json(res, 200, { ok: true });
+      const a = await sendActivation(req, u);
+      return json(res, 200, { ok: true, ...(a.sent ? {} : { problem: a.reason === 'mail_not_configured' ? 'mail_not_configured' : 'send_failed' }) });
     }
     if (p === '/api/auth/login' && m === 'POST') {
       const b = await body(req, 64 * 1024);
@@ -270,6 +284,7 @@ function createApp({
       const r = await auth.login(email, b.password);
       if (!r.ok) {
         if (r.reason === 'disabled') { auth.log('login_disabled', { ip, email, userId: r.user.id }); return json(res, 403, { error: 'This account is disabled. Contact the administrator.', code: 'disabled' }); }
+        if (r.reason === 'email_not_verified') { auth.log('login_not_activated', { ip, email, userId: r.user.id }); return json(res, 403, { error: 'حسابك غير مفعّل بعد. افتح رسالة التفعيل التي أرسلناها إلى ' + r.user.email + ' (وتفقّد الرسائل غير المرغوبة)، أو اطلب رسالة جديدة.', code: 'email_not_verified', email: r.user.email }); }
         limiter.hit(`login-fail:${email}`, 5, 900000);
         auth.log('login_failed', { ip, email });
         return json(res, 401, { error: 'Email or password is incorrect.', code: 'bad_credentials' });
