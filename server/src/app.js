@@ -19,6 +19,7 @@ const { Agent } = require('./agent');
 const { Cloud } = require('./cloud');
 const { Engines } = require('./engines');
 const { Billing } = require('./billing');
+const { AntiAbuse } = require('./antiabuse');
 const { UserKeys } = require('./userkeys');
 const { checkDescription } = require('./guard');
 const { createPathHost } = require('./appHost');
@@ -29,6 +30,7 @@ const system = require('./system');
 
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png' };
 const COOKIE = 'bannaa_sid';
+const DEVICE_COOKIE = 'bannaa_dev';
 const SAFE_ID = /^[A-Za-z0-9_-]{1,80}$/;
 
 const SECURITY_HEADERS = {
@@ -44,6 +46,7 @@ const SECURITY_HEADERS = {
 function createApp({
   models, dataDir, webDir, adminToken, env = process.env, healthLoop = true,
   emailVerification = null, // 'required' | 'off': initial value only, the administrator's saved choice wins
+  signupsPerHour = 5, // new accounts per network per hour
   publicUrl = env.PUBLIC_URL || '', trustProxy = env.TRUST_PROXY === '1',
   cookieSecure = env.COOKIE_SECURE === '1' || /^https:/.test(env.PUBLIC_URL || ''),
   bootstrapAdmin = env.ADMIN_EMAIL && env.ADMIN_PASSWORD ? { email: env.ADMIN_EMAIL, password: env.ADMIN_PASSWORD, name: env.ADMIN_NAME || 'Admin' } : null,
@@ -94,7 +97,9 @@ function createApp({
   const appHostInternal = cloudOpts.appHostInternalUrl || env.APP_HOST_INTERNAL_URL || '';
   // Bannaa Publish: the publishing workflow on top of Bannaa Cloud (no second hosting system).
   // ---- plans and subscriptions (prices set by the administrator) ----
-  const billing = new Billing({ db: auth.db, auth, mail, engines, publicUrl: publicUrl || env.RENDER_EXTERNAL_URL || '', log: (event, o) => auth.log(event, o) });
+  let abuseSalt = auth.getSetting('abuseSalt', null); if (!abuseSalt) { abuseSalt = crypto.randomBytes(16).toString('hex'); auth.setSetting('abuseSalt', abuseSalt); }
+  const antiAbuse = new AntiAbuse({ db: auth.db, auth, salt: abuseSalt });
+  const billing = new Billing({ db: auth.db, auth, mail, engines, antiAbuse, publicUrl: publicUrl || env.RENDER_EXTERNAL_URL || '', log: (event, o) => auth.log(event, o) });
   if (billingSweep) billing.start();
   // subscribers' own AI keys (encrypted; builds on them never fall back to the platform's key)
   const userKeys = new UserKeys({ db: auth.db, dataDir, env, engines, log: (event, o) => auth.log(event, o) });
@@ -136,7 +141,7 @@ function createApp({
       return { sent: true, to: u.email };
     } catch (e) { auth.log('mail_failed', { userId: u.id, email: u.email, detail: e.message }); return { sent: false, reason: 'send_failed', detail: e.message }; }
   };
-  const platform = () => ({ emailVerification: auth.verificationRequired() ? 'required' : 'off', mailReady: mail.mode === 'webhook', registration: auth.registrationOpen() ? 'open' : 'closed', maxConcurrentBuilds: auth.getSetting('maxConcurrentBuilds', 4), defaultLimits: auth.defaultLimits() });
+  const platform = () => ({ antiAbuse: antiAbuse.settings(), emailVerification: auth.verificationRequired() ? 'required' : 'off', mailReady: mail.mode === 'webhook', registration: auth.registrationOpen() ? 'open' : 'closed', maxConcurrentBuilds: auth.getSetting('maxConcurrentBuilds', 4), defaultLimits: auth.defaultLimits() });
   const send = (res, code, body, headers = {}) => {
     res.writeHead(code, { ...SECURITY_HEADERS, ...headers });
     res.end(body);
@@ -219,6 +224,12 @@ function createApp({
     }
     const sid = cookies(req)[COOKIE];
     const user = auth.userFromSession(sid);
+    // A device id (random, HttpOnly) lets the free trial be once per device. Set on the first page load.
+    let deviceId = cookies(req)[DEVICE_COOKIE];
+    if (!/^[A-Za-z0-9_-]{16,64}$/.test(deviceId || '')) {
+      deviceId = null;
+      if (m === 'GET' && !isApi) { const d = crypto.randomBytes(18).toString('base64url'); res.setHeader('set-cookie', `${DEVICE_COOKIE}=${d}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${2 * 365 * 86400}${cookieSecure ? '; Secure' : ''}`); }
+    }
     const viaToken = tokenOk(req);
     const isAdmin = viaToken || (user && user.role === 'admin');
 
@@ -238,8 +249,9 @@ function createApp({
       const b = await body(req, 64 * 1024);
       if (b.website) { auth.log('bot_blocked', { ip, detail: 'honeypot' }); return json(res, 200, { ok: true }); } // silently drop bots
       if (!auth.registrationOpen()) return json(res, 403, { error: 'Registration is closed. Ask the administrator for an account.', code: 'registration_closed' });
-      const r = limiter.hit(`reg:${ip}`, 5, 3600000);
+      const r = limiter.hit(`reg:${ip}`, signupsPerHour, 3600000);
       if (!r.ok) { auth.log('rate_limited', { ip, detail: 'register' }); return limited(res, r, 'sign-ups from this network'); }
+      if (antiAbuse.isDisposable(b.email)) { auth.log('signup_disposable', { ip, email: String(b.email || '').slice(0, 254) }); return json(res, 400, { error: 'لا نقبل البريد المؤقت. سجّل ببريدك الدائم (مثل Gmail أو Outlook أو بريد عملك).', code: 'disposable_email' }); }
       try {
         const u = await auth.register({ email: b.email, name: b.name, password: b.password, lang: b.lang });
         auth.log('register', { userId: u.id, email: u.email, ip });
@@ -572,7 +584,7 @@ function createApp({
       try { auth.requireVerified(user); } catch (e) { return fail(res, e); }
       const b = await body(req, 16 * 1024);
       const r = limiter.hit(`sub:${user.id}`, 10, 3600000); if (!r.ok) return limited(res, r, 'subscription requests');
-      try { return json(res, 201, await billing.request(user, { planId: String(b.planId || ''), payerNote: b.note })); } catch (e) { return fail(res, e); }
+      try { return json(res, 201, await billing.request(user, { planId: String(b.planId || ''), payerNote: b.note, client: { deviceId, ip } })); } catch (e) { if (/^trial_(device|network)_used$/.test(e.code)) auth.log('trial_refused', { userId: user.id, ip, detail: e.code }); return fail(res, e); }
     }
     // one subscription / invoice by id: scoped to the signed-in user on the server (403 for someone else's)
     if ((mm = p.match(/^\/api\/subscriptions\/([\w-]{1,40})$/)) && m === 'GET') {
@@ -780,6 +792,7 @@ function createApp({
         const b = await body(req, 16 * 1024);
         if (b.registration !== undefined) auth.setSetting('registration', b.registration === 'closed' ? 'closed' : 'open');
         if (b.emailVerification !== undefined) auth.setSetting('emailVerification', b.emailVerification === 'off' ? 'off' : 'required');
+        if (b.antiAbuse && typeof b.antiAbuse === 'object') antiAbuse.update(b.antiAbuse);
         if (b.maxConcurrentBuilds !== undefined) auth.setSetting('maxConcurrentBuilds', Math.max(1, Math.min(100, Math.floor(+b.maxConcurrentBuilds || 1))));
         if (b.defaultLimits !== undefined) auth.setSetting('defaultLimits', cleanLimits(b.defaultLimits || {}));
         auth.log('platform_updated', { ip, detail: { by: actor, ...b } });
@@ -996,7 +1009,7 @@ function createApp({
     });
   });
   return {
-    server, store, auth, manager, router, engine, engines, billing, userKeys, ready, local, cloud, memory, core, selfDev, publisher, agent,
+    server, store, auth, manager, router, engine, engines, billing, userKeys, antiAbuse, ready, local, cloud, memory, core, selfDev, publisher, agent,
     close: async () => { billing.stop(); await local.shutdown().catch(() => {}); manager.stopHealthLoop(); clearInterval(limiter.timer); return new Promise((r) => { server.closeAllConnections && server.closeAllConnections(); server.close(() => { try { auth.db.close(); } catch { /* already closed */ } r(); }); }); },
   };
 }

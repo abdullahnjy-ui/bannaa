@@ -1360,6 +1360,11 @@ async function loadSettings() {
   const reg = h("select", {}, h("option", { value: "open" }, "مفتوح: أي زائر ينشئ حساباً"), h("option", { value: "closed" }, "مغلق: أنت تضيف الحسابات")); reg.value = pf.registration;
   const conc = h("input", { type: "number", min: "1", max: "100", value: pf.maxConcurrentBuilds });
   const ver = h("select", {}, h("option", { value: "required" }, "مطلوب: يفعّل المشترك بريده قبل البناء والاشتراك"), h("option", { value: "off" }, "غير مطلوب")); ver.value = pf.emailVerification || "required";
+  const ab = pf.antiAbuse || {};
+  const blk = h("select", {}, h("option", { value: "1" }, "نعم: يُرفض التسجيل بالبريد المؤقت"), h("option", { value: "0" }, "لا")); blk.value = ab.blockDisposable === false ? "0" : "1";
+  const extra = h("textarea", { rows: "3", dir: "ltr", placeholder: "example.com, another.net", style: "width:100%;background:var(--ink);border:1px solid var(--line2);border-radius:var(--r2);padding:8px 12px;color:var(--text);font:inherit" }); extra.value = (ab.extraDomains || []).join(", ");
+  const dev1 = h("select", {}, h("option", { value: "1" }, "نعم: تجربة واحدة لكل جهاز"), h("option", { value: "0" }, "لا")); dev1.value = ab.trialOncePerDevice === false ? "0" : "1";
+  const perNet = h("input", { type: "number", min: "0", max: "50", value: ab.trialsPerNetwork != null ? ab.trialsPerNetwork : 3, title: "0 = بلا حد" });
   box.replaceChildren(
     h("div", { class: "card", style: "margin-bottom:18px" }, h("h3", {}, icon("i-mail"), "إرسال البريد"),
       h("div", { class: "set" },
@@ -1381,9 +1386,13 @@ async function loadSettings() {
         h("label", {}, "التسجيل في المنصة", reg),
         h("label", {}, "أقصى عدد عمليات بناء في الوقت نفسه (لكل المنصة)", conc),
         h("label", {}, "تفعيل البريد للمشتركين الجدد", ver),
+        h("label", {}, "حظر البريد المؤقت (" + (ab.listSize || 0).toLocaleString("ar") + " نطاقاً معروفاً)", blk),
+        h("label", {}, "التجربة المجانية مرة واحدة لكل جهاز", dev1),
+        h("label", {}, "أقصى عدد تجارب مجانية من نفس الشبكة خلال 30 يوماً (0 = بلا حد)", perNet),
+        h("label", { class: "full" }, "نطاقات بريد إضافية تريد حظرها (افصل بينها بفاصلة)", extra),
         pf.emailVerification !== "off" && !pf.mailReady ? h("div", { class: "full" }, h("span", { class: "badline" }, "تنبيه: التفعيل مطلوب لكن البريد غير مُعدّ، فلن تصل رسائل التفعيل. أعدّ البريد أعلاه، أو فعّل المشتركين يدوياً من قائمة المشتركين.")) : null,
         h("div", { class: "full" }, h("button", { class: "btn pri", type: "button", onclick: async (ev) => { const b = ev.currentTarget; b.disabled = true;
-          try { await api("/api/admin/platform", { method: "PUT", body: { registration: reg.value, maxConcurrentBuilds: +conc.value, emailVerification: ver.value } }); toast("حُفظت إعدادات المنصة"); loadSettings(); } catch (e) { toast(e.message); b.disabled = false; } } }, icon("i-check"), "حفظ"))),
+          try { await api("/api/admin/platform", { method: "PUT", body: { registration: reg.value, maxConcurrentBuilds: +conc.value, emailVerification: ver.value, antiAbuse: { blockDisposable: blk.value === "1", extraDomains: extra.value, trialOncePerDevice: dev1.value === "1", trialsPerNetwork: +perNet.value } } }); toast("حُفظت إعدادات المنصة"); loadSettings(); } catch (e) { toast(e.message); b.disabled = false; } } }, icon("i-check"), "حفظ"))),
       h("p", { class: "note" }, "إعدادات الاشتراك والدفع (اشتراط الاشتراك، تعليمات الدفع، التذكير) في تبويب «الباقات والطلبات». النماذج والأمان والسجلات في «الإعدادات المتقدمة»."))
   );
 }

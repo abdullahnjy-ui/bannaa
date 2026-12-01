@@ -17,7 +17,8 @@ class BillingError extends Error { constructor(code, message, status = 400) { su
 const SETTINGS = { requireSubscription: false, currency: 'SAR', paymentInstructions: '', notifyEmail: '', reminderDays: 3 };
 
 class Billing {
-  constructor({ db, auth, mail, engines = null, publicUrl = '', log = () => {}, now = () => Date.now() }) {
+  constructor({ db, auth, mail, engines = null, antiAbuse = null, publicUrl = '', log = () => {}, now = () => Date.now() }) {
+    this.antiAbuse = antiAbuse;
     Object.assign(this, { db, auth, mail, engines, publicUrl, log, now });
     db.exec(`
       CREATE TABLE IF NOT EXISTS plans(
@@ -168,20 +169,24 @@ class Billing {
     };
   }
   /** The user asks for a plan. Free plans start now; paid ones wait for the administrator. */
-  async request(user, { planId, payerNote = '' } = {}) {
+  async request(user, { planId, payerNote = '', client = null } = {}) {
     const plan = this.plan(planId);
     if (!plan || !plan.active) throw new BillingError('bad_plan', 'الباقة غير متاحة.', 404);
     if (!user.email) throw new BillingError('no_email', 'الاشتراك يحتاج حساباً ببريد إلكتروني.');
     // a free plan is a trial: once per account
     if (plan.price === 0 && this.db.prepare("SELECT 1 FROM subscriptions WHERE user_id=? AND plan_id=? AND status IN ('active','expired','ended')").get(user.id, plan.id))
       throw new BillingError('trial_used', 'استخدمت هذه الباقة المجانية من قبل؛ هي مرة واحدة لكل حساب. اختر باقة مدفوعة.', 409);
+    // and once per device / a few times per network, whatever the account (anti-abuse; administrators are not limited)
+    if (plan.price === 0 && this.antiAbuse && client && user.role !== 'admin') {
+      try { this.antiAbuse.checkTrial(user.id, client); } catch (e) { throw new BillingError(e.code, e.message, e.status); }
+    }
     if (this.pendingOf(user.id)) throw new BillingError('pending_exists', 'لديك طلب اشتراك بانتظار التأكيد. ألغه أولاً إن أردت باقة أخرى.', 409);
     const id = 'sb' + crypto.randomBytes(6).toString('hex'), t = this.now();
     const ref = 'BN-' + crypto.randomBytes(3).toString('hex').toUpperCase();
     this.db.prepare('INSERT INTO subscriptions(id,user_id,plan_id,status,price,currency,period_days,ref,payer_note,requested,updated) VALUES(?,?,?,?,?,?,?,?,?,?,?)')
       .run(id, user.id, plan.id, 'pending', plan.price, plan.currency, plan.periodDays, ref, String(payerNote || '').slice(0, 500), t, t);
     this.log('subscription_requested', { userId: user.id, detail: { id, plan: plan.id, price: plan.price } });
-    if (plan.price === 0) return this.approve(id, 'system', { note: 'باقة مجانية' });
+    if (plan.price === 0) { const out = await this.approve(id, 'system', { note: 'باقة مجانية' }); if (this.antiAbuse && client) this.antiAbuse.recordTrial(user.id, client); return out; }
     const s = this.settings();
     const money = `${fmt(plan.price)} ${plan.currency}`;
     await this.email(user.email, `طلب اشتراكك في باقة «${plan.name}» — ${ref}`,

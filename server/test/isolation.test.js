@@ -13,7 +13,7 @@ const { Client, ADMIN } = require('./client');
 const { tmpDir } = require('./helpers');
 
 async function setup(dataDir = tmpDir()) {
-  const app = createApp({ emailVerification: 'off', models: [], dataDir, webDir: path.resolve(__dirname, '..', '..', 'web'), env: {}, healthLoop: false, billingSweep: false, bootstrapAdmin: { ...ADMIN, name: 'Admin' }, mailer: { send: async () => ({}) } });
+  const app = createApp({ emailVerification: 'off', signupsPerHour: 100, models: [], dataDir, webDir: path.resolve(__dirname, '..', '..', 'web'), env: {}, healthLoop: false, billingSweep: false, bootstrapAdmin: { ...ADMIN, name: 'Admin' }, mailer: { send: async () => ({}) } });
   await app.ready; await new Promise((r) => app.server.listen(0, '127.0.0.1', r));
   const base = `http://127.0.0.1:${app.server.address().port}`;
   return { app, base, dataDir, client: () => new Client(base), admin: async () => { const c = new Client(base); await c.post('/api/auth/login', ADMIN); return c; }, close: () => app.close() };
@@ -263,4 +263,41 @@ test('activation email: no sign-in until the link from the inbox is opened; fake
     const r = await new Client(s2.base).post('/api/auth/register', { email: 'q@x.test', name: 'Q', password: 'Qqq12345678' });
     assert.deepEqual(r.data.activation, { sent: false, reason: 'mail_not_configured' }); assert.equal(r.data.pendingActivation, true);
   } finally { await s2.app.close(); }
+});
+
+test('anti-abuse: temporary email refused at sign-up (with subdomains and admin extras); free trial once per device and a few times per network', async () => {
+  const s = await setup();
+  try {
+    const a = await s.admin();
+    // disposable addresses
+    for (const e of ['x@mailinator.com', 'y@YOPMAIL.com', 'z@sub.guerrillamail.com', 'w@mohmal.com']) {
+      const r = await s.client().post('/api/auth/register', { email: e, name: 'T', password: 'Temp12345678' });
+      assert.equal(r.status, 400, e); assert.equal(r.data.code, 'disposable_email');
+    }
+    assert.equal((await s.client().post('/api/auth/register', { email: 'real@gmail.com', name: 'R', password: 'Real12345678' })).status, 201);
+    await a.put('/api/admin/platform', { antiAbuse: { extraDomains: 'spammy.example, @junk.test' } });
+    assert.deepEqual((await a.get('/api/admin/platform')).data.antiAbuse.extraDomains, ['spammy.example', 'junk.test']);
+    assert.equal((await s.client().post('/api/auth/register', { email: 'q@junk.test', name: 'Q', password: 'Junk12345678' })).data.code, 'disposable_email');
+    // trial: a device cookie is given on the first page load
+    const trial = (await a.post('/api/admin/plans', { name: 'تجريبية', price: 0, periodDays: 2 })).data;
+    const page = await fetch(s.base + '/'); const dev = (page.headers.get('set-cookie') || '').match(/bannaa_dev=([\w-]+)/)[1];
+    const onDevice = async (email) => { const c = s.client(); await c.signup(email, 'Pass12345678', 'U'); c.cookie += '; bannaa_dev=' + dev; return c; };
+    const A = await onDevice('a1@gmail.com');
+    assert.equal((await A.post('/api/subscriptions', { planId: trial.id })).status, 201);
+    const B = await onDevice('a2@gmail.com');
+    const rb = await B.post('/api/subscriptions', { planId: trial.id }); assert.equal(rb.status, 409); assert.equal(rb.data.code, 'trial_device_used');
+    // network: 3 accounts per network per 30 days (A already counted on 127.0.0.1)
+    for (const e of ['n1@gmail.com', 'n2@gmail.com']) { const c = s.client(); await c.signup(e, 'Pass12345678', 'N'); assert.equal((await c.post('/api/subscriptions', { planId: trial.id })).status, 201, e); }
+    const N = s.client(); await N.signup('n3@gmail.com', 'Pass12345678', 'N');
+    assert.equal((await N.post('/api/subscriptions', { planId: trial.id })).data.code, 'trial_network_used');
+    // the administrator can still give anyone the trial, and can relax the rules
+    const nId = (await N.get('/api/me')).data.user.id;
+    assert.equal((await a.post(`/api/admin/users/${nId}/plan`, { planId: trial.id })).status, 200);
+    await a.put('/api/admin/platform', { antiAbuse: { trialOncePerDevice: false, trialsPerNetwork: 0 } });
+    assert.equal((await B.post('/api/subscriptions', { planId: trial.id })).status, 201);
+    // only hashes are stored
+    const row = s.app.auth.db.prepare('SELECT * FROM trial_claims LIMIT 1').get();
+    assert.match(row.net_hash, /^[0-9a-f]{40}$/); assert.ok(!String(row.net_hash).includes('127.0.0.1'));
+    assert.ok(s.app.auth.security(50, 'trial_refused').length >= 2);
+  } finally { await s.close(); }
 });
