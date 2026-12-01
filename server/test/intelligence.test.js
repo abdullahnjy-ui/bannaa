@@ -160,7 +160,7 @@ test('library: a model whose license does not allow commercial use is not downlo
 });
 
 // ---------------------------------------------------------------- memory
-test('memory: Arabic-aware search, private to its owner unless shared, duplicates stored once, model performance', () => {
+test('memory: Arabic-aware search, private to its owner (only platform items can be shared), duplicates stored once, model performance', () => {
   const auth = new Auth(tmpDir());
   const mem = new Memory({ db: auth.db });
   assert.equal(normalize('المتجرُ الجميلُ'), normalize('متجر جميل'));
@@ -169,9 +169,10 @@ test('memory: Arabic-aware search, private to its owner unless shared, duplicate
   mem.add({ kind: 'component', ownerId: 'u2', title: 'form: حجز', content: '<form>حجز موعد</form>' });
   assert.equal(mem.search('أريد متجرًا للورود', { ownerId: 'u1' })[0].id, a, 'found despite different word forms');
   assert.equal(mem.search('أريد متجرًا للورود', { ownerId: 'u2' }).length, 0, 'another user cannot see it');
-  mem.setShared(a, true);
-  assert.equal(mem.search('متجر ورد', { ownerId: 'u2' })[0].id, a, 'visible to all once shared');
-  assert.equal(mem.stats().reuses, 1);
+  assert.equal(mem.setShared(a, true), false, "a subscriber's item cannot be shared");
+  assert.equal(mem.search('متجر ورد', { ownerId: 'u2' }).length, 0, 'still private');
+  const pl = mem.add({ kind: 'template', ownerId: null, title: 'متجر ورد جاهز', content: '<p>platform</p>', shared: true });
+  assert.equal(mem.search('متجر ورد', { ownerId: 'u2' })[0].id, pl, 'platform items are visible to all');
   for (let i = 0; i < 4; i++) { mem.recordPerf('code', 'good', { ok: true, score: 0.9, ms: 100 }); mem.recordPerf('code', 'bad', { ok: i === 0, score: 0.3, ms: 50 }); }
   assert.equal(mem.bestFor('code', ['good', 'bad']).modelId, 'good');
   assert.equal(mem.bestFor('code', ['bad']), null, 'a model that keeps failing is not "proven"');

@@ -347,6 +347,7 @@ function createApp({
     if ((mm = p.match(/^\/api\/projects\/([\w-]+)$/))) {
       if (!needUser()) return;
       const pr = store.getProject(user.id, mm[1]);
+      if (!pr && store.existsForOther(user.id, mm[1])) return forbidden('project');
       if (!pr || pr.archived) return json(res, 404, { error: 'Project not found', code: 'not_found' });
       if (m === 'GET') return json(res, 200, { ...projectSummary(pr), versionList: pr.versions, msgs: pr.msgs || [] });
       if (m === 'PUT') {
@@ -361,6 +362,7 @@ function createApp({
       // Save code as a new version (e.g. code edited by hand). Old versions are never changed.
       if (!needUser()) return;
       const pr = store.getProject(user.id, mm[1]);
+      if (!pr && store.existsForOther(user.id, mm[1])) return forbidden('project');
       if (!pr || pr.archived) return json(res, 404, { error: 'not found', code: 'not_found' });
       const r = limiter.hit(`version:${user.id}`, 60, 3600000); if (!r.ok) return limited(res, r, 'saves');
       const b = await body(req);
@@ -373,6 +375,7 @@ function createApp({
     if ((mm = p.match(/^\/api\/projects\/([\w-]+)\/archive$/)) && m === 'POST') {
       if (!needUser()) return;
       const pr = store.getProject(user.id, mm[1]);
+      if (!pr && store.existsForOther(user.id, mm[1])) return forbidden('project');
       if (!pr) return json(res, 404, { error: 'Project not found', code: 'not_found' });
       pr.archived = Date.now(); store.saveProject(pr); // files are kept; admins can still see it
       auth.log('project_archived', { userId: user.id, detail: pr.id });
@@ -381,6 +384,7 @@ function createApp({
     if ((mm = p.match(/^\/api\/projects\/([\w-]+)\/versions\/(\d+)$/)) && m === 'GET') {
       if (!needUser()) return;
       const pr = store.getProject(user.id, mm[1]);
+      if (!pr && store.existsForOther(user.id, mm[1])) return forbidden('project');
       const h = pr && !pr.archived ? store.getVersion(user.id, mm[1], +mm[2]) : null;
       if (h == null) return json(res, 404, { error: 'not found', code: 'not_found' });
       return send(res, 200, h, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' });
@@ -766,6 +770,7 @@ function createApp({
       if ((mm = p.match(/^\/api\/admin\/intel\/memory\/(\d+)$/)) && m === 'GET') { const it = memory.get(+mm[1]); return it ? json(res, 200, it) : json(res, 404, { error: 'not found' }); }
       if ((mm = p.match(/^\/api\/admin\/intel\/memory\/(\d+)\/(share|unshare|delete)$/)) && m === 'POST') {
         const ok = mm[2] === 'delete' ? memory.remove(+mm[1]) : memory.setShared(+mm[1], mm[2] === 'share');
+        if (!ok && mm[2] === 'share') return json(res, 409, { error: 'عناصر المشتركين خاصة بأصحابها ولا تُشارك مع غيرهم', code: 'private_item' });
         auth.log(`memory_${mm[2]}`, { ip, detail: { by: actor, id: +mm[1] } });
         return json(res, ok ? 200 : 404, { ok });
       }

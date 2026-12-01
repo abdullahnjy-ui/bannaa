@@ -44,6 +44,12 @@ class Store {
     if (!fs.existsSync(dir)) return [];
     return fs.readdirSync(dir).map((id) => this.getProject(owner, id)).filter((p) => p && (includeArchived || !p.archived)).sort((a, b) => b.updated - a.updated);
   }
+  /** Does a project with this id exist in an account other than `owner`? (used to answer 403 instead of 404) */
+  existsForOther(owner, id) {
+    const root = this.p('projects'); const sid = this.safeId(id); const so = this.safeId(owner || 'local');
+    if (!fs.existsSync(root)) return false;
+    return fs.readdirSync(root).some((o) => o !== so && fs.existsSync(path.join(root, o, sid, 'project.json')));
+  }
   listAllProjects() {
     const out = [];
     for (const owner of fs.readdirSync(this.p('projects'))) {

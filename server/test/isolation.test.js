@@ -120,3 +120,40 @@ test('rule 4: the database itself refuses any other role; old databases are migr
     assert.throws(() => db.prepare("INSERT INTO users(id,email,name,pass,role,created,updated) VALUES('u2','z@x.test','Z','x','root',1,1)").run(), /admin or subscriber|CHECK/);
   } finally { await s.close(); }
 });
+
+test('projects: each subscriber sees only their own; another subscriber\'s project id -> 403; same id in two accounts stays separate', async () => {
+  const s = await setup();
+  try {
+    const A = s.client(); await A.signup('pa@x.test', 'PassA12345', 'A');
+    const B = s.client(); await B.signup('pb@x.test', 'PassB12345', 'B');
+    const pa = (await A.post('/api/projects/import', { id: 'secret-shop', name: 'متجر A السري', html: '<h1>A-PRIVATE</h1>' })).data;
+    assert.equal(pa.id, 'secret-shop');
+    assert.equal((await A.get('/api/projects/secret-shop')).status, 200);
+    assert.equal((await B.get('/api/projects')).data.length, 0, 'B lists nothing of A');
+    for (const [m, p, b] of [['GET', '/api/projects/secret-shop'], ['PUT', '/api/projects/secret-shop', { name: 'x' }], ['GET', '/api/projects/secret-shop/versions/1'], ['POST', '/api/projects/secret-shop/versions', { html: '<p>x</p>' }], ['POST', '/api/projects/secret-shop/archive', {}]]) {
+      const r = await B.req(m, p, b); assert.equal(r.status, 403, `${m} ${p}`);
+    }
+    assert.equal((await B.get('/api/projects/nothing-here')).status, 404);
+    // B may create a project with the same id: it is B's own, A's stays untouched
+    await B.post('/api/projects/import', { id: 'secret-shop', name: 'B', html: '<h1>B</h1>' });
+    assert.equal((await B.get('/api/projects/secret-shop/versions/1')).data, '<h1>B</h1>');
+    assert.equal((await A.get('/api/projects/secret-shop/versions/1')).data, '<h1>A-PRIVATE</h1>');
+    assert.equal((await A.get('/api/projects/secret-shop')).data.name, 'متجر A السري');
+  } finally { await s.close(); }
+});
+
+test('build memory: a subscriber\'s templates are never offered to another subscriber and cannot be shared', async () => {
+  const s = await setup();
+  try {
+    const mem = s.app.memory;
+    const id = mem.add({ kind: 'template', ownerId: 'uaaaaaaaaaaaaaaaa', title: 'clinic booking', tags: 'clinic', content: '<p>A-ONLY</p>' });
+    mem.add({ kind: 'template', ownerId: null, title: 'clinic platform starter', tags: 'clinic', content: '<p>PLATFORM</p>', shared: true });
+    const forB = mem.search('clinic', { ownerId: 'ubbbbbbbbbbbbbbbb', kinds: ['template'] }).map((x) => x.content);
+    assert.deepEqual(forB, ['<p>PLATFORM</p>']);
+    assert.ok(mem.search('clinic', { ownerId: 'uaaaaaaaaaaaaaaaa', kinds: ['template'] }).some((x) => x.content === '<p>A-ONLY</p>'));
+    assert.equal(mem.setShared(id, true), false, 'subscriber item cannot be shared');
+    const a = await s.admin(); const r = await a.post(`/api/admin/intel/memory/${id}/share`);
+    assert.equal(r.status, 409);
+    assert.ok(!mem.search('clinic', { ownerId: 'ubbbbbbbbbbbbbbbb' }).some((x) => x.content === '<p>A-ONLY</p>'));
+  } finally { await s.close(); }
+});

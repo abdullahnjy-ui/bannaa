@@ -146,8 +146,8 @@ test('project isolation: users cannot see, read, resume or cancel each other\'s 
   const ra = await A.post('/api/build', { project: { id: 'shop', name: 'Alice shop' }, request: 'alice app' });
   const jobA = ra.data.find((e) => e.type === 'job').jobId;
   assert.equal((await B.get('/api/projects')).data.length, 0);
-  assert.equal((await B.get('/api/projects/shop')).status, 404);
-  assert.equal((await B.get('/api/projects/shop/versions/1')).status, 404);
+  assert.equal((await B.get('/api/projects/shop')).status, 403);
+  assert.equal((await B.get('/api/projects/shop/versions/1')).status, 403);
   // job ids are global: someone else's -> 403 Forbidden (logged)
   assert.equal((await B.get(`/api/jobs/${jobA}`)).status, 403);
   assert.equal((await B.post(`/api/jobs/${jobA}/resume`)).status, 403);

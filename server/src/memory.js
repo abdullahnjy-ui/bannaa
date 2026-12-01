@@ -66,6 +66,8 @@ class Memory {
         role TEXT NOT NULL, model_id TEXT NOT NULL, runs INTEGER NOT NULL DEFAULT 0, ok INTEGER NOT NULL DEFAULT 0,
         score_sum REAL NOT NULL DEFAULT 0, ms_sum INTEGER NOT NULL DEFAULT 0, last INTEGER, PRIMARY KEY (role, model_id));
     `);
+    // Tenant isolation: a subscriber's items are never shared with other subscribers (only platform items can be).
+    db.exec('UPDATE memory_items SET shared=0 WHERE shared=1 AND user_id IS NOT NULL');
   }
 
   /** Add an item; identical content for the same owner is stored once (its use count rises instead). */
@@ -84,12 +86,12 @@ class Memory {
     return id;
   }
 
-  /** Full-text search over the items this user may see (their own + shared). Best matches first. */
+  /** Full-text search over the items this user may see: their own + platform items (no owner) marked shared. Never another subscriber's. */
   search(text, { ownerId = null, kinds = null, limit = 5, admin = false } = {}) {
     const q = ftsQuery(text);
     if (!q) return [];
     const kindSql = kinds && kinds.length ? `AND m.kind IN (${kinds.map(() => '?').join(',')})` : '';
-    const scope = admin ? '' : 'AND (m.shared=1 OR m.user_id IS ?)';
+    const scope = admin ? '' : 'AND ((m.shared=1 AND m.user_id IS NULL) OR m.user_id IS ?)';
     const rows = this.db.prepare(`SELECT m.*, bm25(memory_fts, 4.0, 2.0, 1.0) AS rank FROM memory_fts JOIN memory_items m ON m.id = memory_fts.rowid
       WHERE memory_fts MATCH ? ${kindSql} ${scope} ORDER BY rank LIMIT ?`)
       .all(q, ...(kinds || []), ...(admin ? [] : [ownerId]), limit);
@@ -103,7 +105,8 @@ class Memory {
     const rows = kind ? this.db.prepare('SELECT * FROM memory_items WHERE kind=? ORDER BY id DESC LIMIT ?').all(kind, limit) : this.db.prepare('SELECT * FROM memory_items ORDER BY id DESC LIMIT ?').all(limit);
     return rows.map((r) => { const v = this.view(r); v.content = v.content.slice(0, 400); return v; });
   }
-  setShared(id, shared) { return this.db.prepare('UPDATE memory_items SET shared=? WHERE id=?').run(shared ? 1 : 0, id).changes > 0; }
+  // Only platform items (no owner) can be shared; a subscriber's item stays private to them.
+  setShared(id, shared) { return this.db.prepare('UPDATE memory_items SET shared=? WHERE id=? AND (user_id IS NULL OR ?=0)').run(shared ? 1 : 0, id, shared ? 1 : 0).changes > 0; }
   remove(id) { this.db.prepare('DELETE FROM memory_fts WHERE rowid=?').run(id); return this.db.prepare('DELETE FROM memory_items WHERE id=?').run(id).changes > 0; }
   stats() {
     const byKind = Object.fromEntries(this.db.prepare('SELECT kind, COUNT(*) n, SUM(uses) uses, SUM(LENGTH(content)) bytes FROM memory_items GROUP BY kind').all().map((r) => [r.kind, { items: r.n, reuses: r.uses || 0, bytes: r.bytes || 0 }]));
