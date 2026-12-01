@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="robots" content="noindex, nofollow" />
+  <title>تم تأكيد البريد — منصة البناء الذكي</title>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700&display=swap');
+
+    *, *::before, *::after { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: grid;
+      place-items: center;
+      padding: 24px;
+      font-family: 'Tajawal', 'Segoe UI', Tahoma, Arial, sans-serif;
+      background: linear-gradient(160deg, #0f3d5c 0%, #0b2a40 55%, #081c2b 100%);
+      color: #101828;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .card {
+      width: 100%;
+      max-width: 460px;
+      background: #fff;
+      border-radius: 18px;
+      padding: 40px 32px 32px;
+      text-align: center;
+      box-shadow: 0 18px 50px rgba(8, 28, 43, .35);
+      animation: rise .45s cubic-bezier(.2,.8,.2,1) both;
+    }
+
+    @keyframes rise {
+      from { opacity: 0; transform: translateY(14px); }
+      to   { opacity: 1; transform: none; }
+    }
+
+    .badge {
+      width: 76px; height: 76px;
+      margin: 0 auto 22px;
+      border-radius: 50%;
+      display: grid; place-items: center;
+      background: #d1fae5;
+      color: #059669;
+      box-shadow: 0 0 0 10px rgba(5,150,105,.18);
+    }
+    .badge svg { width: 36px; height: 36px; }
+
+    h1 {
+      margin: 0 0 12px;
+      font-size: 24px;
+      font-weight: 700;
+      color: #101828;
+      line-height: 1.5;
+    }
+
+    p.msg {
+      margin: 0 0 28px;
+      font-size: 15.5px;
+      line-height: 2;
+      color: #475467;
+    }
+
+    .btn {
+      display: inline-block;
+      padding: 13px 38px;
+      border: 0;
+      border-radius: 10px;
+      background: #059669;
+      color: #fff;
+      font-family: inherit;
+      font-size: 16px;
+      font-weight: 700;
+      text-decoration: none;
+      cursor: pointer;
+      transition: transform .15s ease, filter .15s ease;
+    }
+    .btn:hover { filter: brightness(1.08); transform: translateY(-1px); }
+    .btn:active { transform: none; }
+
+    .brand {
+      margin-top: 26px;
+      padding-top: 18px;
+      border-top: 1px solid #eaecf0;
+      font-size: 12.5px;
+      color: #98a2b3;
+    }
+
+    @media (prefers-color-scheme: dark) {
+      .card { background: #121a22; }
+      h1 { color: #f2f4f7; }
+      p.msg { color: #98a2b3; }
+      .brand { border-color: #1f2a36; }
+    }
+  </style>
+</head>
+<body>
+  <main class="card" role="main">
+    <div class="badge"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg></div>
+    <h1>تم تأكيد بريدك الإلكتروني بنجاح</h1>
+    <p class="msg">مرحباً أحمد الزهراني، أصبح حسابك مُنشَّطاً الآن. يمكنك تسجيل الدخول والبدء في استخدام المنصة.</p>
+    <a class="btn" href="/login">تسجيل الدخول</a>
+    
+    <div class="brand">منصة البناء الذكي</div>
+  </main>
+</body>
+</html>
