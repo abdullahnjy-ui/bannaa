@@ -36,7 +36,7 @@ class Agent {
   }
 
   /** Run one build. Resolves only with verified files and a test result; otherwise rejects. */
-  async build(user, body, { allowedTypes, lang = 'ar', resolveEngine = null } = {}) {
+  async build(user, body, { allowedTypes, lang = 'ar', resolveEngine = null, router = null } = {}) {
     const { prompt, projectId } = body || {};
     if (typeof prompt !== 'string' || !prompt.trim()) throw err(400, 'bad_prompt', 'تعليمات البناء مطلوبة.');
     if (prompt.length > 20000) throw err(400, 'bad_prompt', 'تعليمات البناء أطول من 20000 حرف.');
@@ -49,7 +49,7 @@ class Agent {
     const audit = (event, detail) => this.auth.log(event, { userId: user.id, detail: { projectId, ...detail } });
     audit('agent_build_started', { worker: this.worker() ? 'external' : 'internal', files: Object.keys(files), prompt: prompt.slice(0, 200) });
     try {
-      const out = this.worker() ? await this.viaWorker(user, projectId, prompt, files, html) : await this.viaEngine(user, projectId, prompt, html, { allowedTypes, lang, pr, resolveEngine });
+      const out = this.worker() ? await this.viaWorker(user, projectId, prompt, files, html) : await this.viaEngine(user, projectId, prompt, html, { allowedTypes, lang, pr, resolveEngine, router });
       audit('agent_build_done', { version: out.version, testsPassed: out.testsPassed, files: Object.keys(out.files) });
       return out;
     } catch (e) { audit('agent_build_failed', { code: e.code || 'error', message: String(e.message).slice(0, 300) }); throw e; }
@@ -82,7 +82,7 @@ class Agent {
   }
 
   /** Bannaa's own isolated worker: the build engine (through the AI Core when it is on), then the automatic tests. */
-  async viaEngine(user, projectId, prompt, html, { allowedTypes, lang, pr, resolveEngine = null }) {
+  async viaEngine(user, projectId, prompt, html, { allowedTypes, lang, pr, resolveEngine = null, router = null }) {
     // Files edited in the workspace become a version first, so the build starts from exactly what the user has.
     if (pr && html && pr.cur) {
       const latest = this.store.getVersion(user.id, projectId, pr.cur);
@@ -97,6 +97,7 @@ class Agent {
     const opts = { ownerId: user.id, allowedTypes, complexity, project: { id: projectId, name: (existing && existing.name) || prompt.slice(0, 40), base: prompt.slice(0, 2000) }, request: prompt, isFix: false, lang, currentHtml: html };
     // Engine chosen by the user (Benaa Auto / Core-1 / Pro-X / Flash): its backends go first, its instructions join the prompt.
     const eng = resolveEngine ? resolveEngine(prompt, complexity) : null;
+    if (router) opts.router = router;
     if (eng) Object.assign(opts, { prefer: eng.prefer, call: eng.call, architect: eng.architect, context: eng.instructions ? `Engine instructions (${eng.label}): ${eng.instructions}` : '', engine: { id: eng.id, label: eng.label } });
     await (useCore ? this.core.build(opts, onEvent) : this.engine.start(opts, onEvent));
     if (!done) throw err(failure && failure.kind === 'unavailable' ? 503 : 502, failure ? failure.kind : 'build_failed', failure ? `لم يتم تنفيذ البناء فعلياً: ${failure.message}` : 'لم يتم تنفيذ البناء فعلياً.');

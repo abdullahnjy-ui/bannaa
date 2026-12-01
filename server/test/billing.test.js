@@ -163,10 +163,10 @@ test('starting plans: created once from config/plans_seed.json with the 48-hour 
   let s = await boot();
   try {
     const plans = s.app.billing.plans();
-    assert.deepEqual(plans.map((p) => [p.name, p.price, p.periodDays]), [['تجريبية 48 ساعة', 0, 2], ['الأساسية', 19, 30], ['المتقدمة', 49, 30], ['الاحترافية', 99, 30]]);
+    assert.deepEqual(plans.map((p) => [p.name, p.price, p.periodDays]), [['تجريبية 48 ساعة', 0, 2], ['الأساسية', 19, 30], ['المتقدمة', 49, 30], ['الاحترافية', 99, 30], ['بمفتاحك الخاص', 15, 30]]);
     assert.equal(s.app.billing.settings().requireSubscription, true);
     // AI cost stays under the price (about 8 USD per million tokens, 3.75 SAR per USD)
-    for (const p of plans.filter((x) => x.price > 0)) assert.ok(p.limits.tokensPerMonth / 1e6 * 8 * 3.75 <= p.price * 0.7, `${p.name} cost margin`);
+    for (const p of plans.filter((x) => x.price > 0 && !x.ownKey)) assert.ok(p.limits.tokensPerMonth / 1e6 * 8 * 3.75 <= p.price * 0.7, `${p.name} cost margin`);
     // a new user: no build without a plan, then the trial starts at once for 48 hours
     const u = s.client(); await u.signup('trial@x.test', 'Trial12345', 't');
     assert.equal((await u.post('/api/build', { project: { id: 't1' }, request: 'x' })).status, 402);
@@ -183,6 +183,6 @@ test('starting plans: created once from config/plans_seed.json with the 48-hour 
     await a.req('PUT', `/api/admin/plans/${plans[1].id}`, { price: 25 });
     await s.app.close();
     s = await boot();
-    assert.equal(s.app.billing.plans().length, 4); assert.equal(s.app.billing.plans()[1].price, 25);
+    assert.equal(s.app.billing.plans().length, 5); assert.equal(s.app.billing.plans()[1].price, 25);
   } finally { await s.app.close(); }
 });

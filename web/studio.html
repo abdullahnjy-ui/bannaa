@@ -275,6 +275,7 @@ td.act{white-space:nowrap;text-align:end}
   <symbol id="i-card" viewBox="0 0 24 24"><rect x="3" y="5.5" width="18" height="13" rx="2"/><path d="M3 10h18"/><path d="M7 15h3"/></symbol>
   <symbol id="i-mail" viewBox="0 0 24 24"><rect x="3" y="5.5" width="18" height="13" rx="2"/><path d="m4 7 8 6 8-6"/></symbol>
   <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 3.5v2.2M12 18.3v2.2M3.5 12h2.2M18.3 12h2.2M6 6l1.6 1.6M16.4 16.4 18 18M6 18l1.6-1.6M16.4 7.6 18 6"/></symbol>
+  <symbol id="i-key" viewBox="0 0 24 24"><circle cx="8" cy="15" r="4"/><path d="m11 12 8.5-8.5"/><path d="m16 7 2.5 2.5"/><path d="m14 9 2 2"/></symbol>
   <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/></symbol>
 </svg>
 
@@ -621,7 +622,7 @@ async function startBuild() {
       body: JSON.stringify({ project: { id: pid, name: editing ? CUR.name : desc.slice(0, 40) }, request: desc, display: desc, engine, lang: "ar" }) });
     if (!(r.headers.get("content-type") || "").includes("event-stream")) {
       const j = await r.json().catch(() => ({})); if (r.status === 401) { ME = null; paintMe(); }
-      if (j.code === "subscription_required" || j.code === "engine_not_in_plan") { stage("write", "err"); logLine(j.error, "bad"); $("log").append(h("li", { class: "info" }, icon("i-card"), h("a", { href: "#plans" }, "اذهب إلى الباقات"))); return; }
+      if (j.code === "subscription_required" || j.code === "engine_not_in_plan" || j.code === "own_key_required") { stage("write", "err"); logLine(j.error, "bad"); $("log").append(h("li", { class: "info" }, icon("i-card"), h("a", { href: "#plans" }, "اذهب إلى الباقات"))); return; }
       throw new Error(j.detail || j.error || ("HTTP " + r.status));
     }
     const rd = r.body.getReader(), dec = new TextDecoder(); let buf = "";
@@ -632,7 +633,8 @@ async function startBuild() {
         const blk = buf.slice(0, i); buf = buf.slice(i + 2);
         if (!blk.startsWith("data: ")) continue;
         let ev; try { ev = JSON.parse(blk.slice(6)); } catch (_) { continue; }
-        if (ev.type === "engine" && ev.routedName) logLine("وجّه " + plainName(ev.name) + " الطلب إلى " + plainName(ev.routedName));
+        if (ev.type === "byok") logLine("يبني على مفتاحك الخاص من Anthropic (لا يُخصم من حد باقتك)");
+        else if (ev.type === "engine" && ev.routedName) logLine("وجّه " + plainName(ev.name) + " الطلب إلى " + plainName(ev.routedName));
         else if (ev.type === "text") { chars = ev.text.length; $("stages").querySelector('[data-s="write"] span').textContent = "كتابة التطبيق (" + chars.toLocaleString("ar") + " حرف)"; }
         else if (ev.type === "switch") logLine("انتقل إلى نموذج احتياطي وأكمل من النقطة نفسها");
         else if (ev.type === "done") done = ev; else if (ev.type === "error") failed = ev;
@@ -975,8 +977,27 @@ const LIMIT_TXT = {
 };
 function planFeatures(p) {
   const out = Object.entries(p.limits || {}).filter(([k]) => LIMIT_TXT[k]).map(([k, v]) => LIMIT_TXT[k](v));
+  if (p.ownKey) { const t = out.findIndex((x) => /توكن/.test(x)); if (t >= 0) out.splice(t, 1); out.unshift("يعمل بمفتاحك الخاص من Anthropic: تدفع استهلاك الذكاء الاصطناعي لهم مباشرة", "بلا حد للذكاء الاصطناعي"); }
   out.push(p.engines && p.engines.length ? "المحركات: " + p.engines.map((id) => plainName((ENGINES.find((e) => e.id === id) || { name: id }).name)).join("، ") : "كل محركات الذكاء الاصطناعي");
   return out;
+}
+// ---------- the subscriber's own AI key ----------
+async function ownKeyCard(current) {
+  let k = { hasKey: false };
+  try { k = await api("/api/me/key"); } catch (e) { /* shown as empty */ }
+  const need = !!(current && current.plan && current.plan.ownKey);
+  const input = h("input", { type: "password", dir: "ltr", autocomplete: "off", placeholder: k.hasKey ? "مفتاح جديد لاستبدال " + k.hint : "sk-ant-…", "aria-label": "مفتاح Anthropic", style: "background:var(--ink);border:1px solid var(--line2);border-radius:var(--r1);padding:8px 10px;flex:1;min-width:220px" });
+  const state = k.hasKey
+    ? h("span", { class: k.ok === false ? "badline" : "okline" }, k.ok === false ? "مفتاحك " + k.hint + " فشل في آخر بناء: " + "تحقق من رصيده في Anthropic." : "مفتاحك " + k.hint + " محفوظ ومشفّر، وبناؤك يُخصم من رصيدك في Anthropic ولا يُحسب من حد باقتك.")
+    : h("span", {}, need ? "باقتك تعمل بمفتاحك الخاص: أضفه لتبدأ البناء." : "اختياري: أضف مفتاح Anthropic الخاص بك ليُخصم البناء من رصيدك أنت بلا حد للذكاء الاصطناعي.");
+  const card = h("div", { class: "banner" + (need && !k.hasKey ? " wait" : k.hasKey && k.ok !== false ? " ok" : "") },
+    h("b", {}, icon("i-key"), " مفتاحك الخاص"), state,
+    h("div", { style: "display:flex;gap:8px;flex-wrap:wrap;align-items:center" }, input,
+      h("button", { class: "btn pri sm", type: "button", onclick: async (ev) => { const b = ev.currentTarget; if (!input.value.trim()) return toast("الصق مفتاحك أولاً"); b.disabled = true; b.lastChild.textContent = "يتحقق…";
+        try { await api("/api/me/key", { method: "PUT", body: { key: input.value.trim() } }); input.value = ""; toast("تحقّقنا من المفتاح وحُفظ مشفّراً"); loadPlans(); } catch (e) { toast(e.message); b.disabled = false; b.lastChild.textContent = "تحقّق واحفظ"; } } }, icon("i-check"), h("span", {}, "تحقّق واحفظ")),
+      k.hasKey ? h("button", { class: "btn sm ghost", type: "button", onclick: async () => { try { await api("/api/me/key", { method: "DELETE" }); toast("حُذف مفتاحك"); loadPlans(); } catch (e) { toast(e.message); } } }, icon("i-trash"), "حذف المفتاح") : null),
+    h("span", { class: "sub", style: "font-size:12.5px" }, "من أين؟ console.anthropic.com ← API Keys ← Create Key، واشحن رصيدك في Billing. يُحفظ المفتاح مشفّراً على الخادم ولا يظهر مرة أخرى، ولا يراه المدير."));
+  return card;
 }
 async function loadPlans() {
   const st = $("planState"), list = $("planList"); st.textContent = ""; list.textContent = "";
@@ -997,6 +1018,7 @@ async function loadPlans() {
       h("span", {}, "أُرسلت هذه التفاصيل إلى بريدك " + (ME.email || "") + "، وتصلك رسالة عند التفعيل."),
       h("button", { class: "btn sm", type: "button", style: "align-self:flex-start", onclick: async () => { try { await api("/api/subscriptions/" + pd.id + "/cancel", { method: "POST", body: {} }); toast("أُلغي الطلب"); loadPlans(); } catch (e) { toast(e.message); } } }, icon("i-x"), "إلغاء الطلب")));
   }
+  if (ME) st.append(await ownKeyCard(data.current));
   const plans = data.plans || [];
   if (!plans.length) { list.append(h("div", { class: "none" }, h("p", {}, "لا توجد باقات بعد." + (ME && ME.role === "admin" ? " أضفها من لوحة التحكم." : "")))); return; }
   for (const p of plans) {
@@ -1050,14 +1072,14 @@ async function loadAdmin() {
       price: h("input", { class: "num", type: "number", min: "0", step: "0.01", value: p ? p.price : "", placeholder: "0", "aria-label": "السعر" }),
       currency: h("input", { value: p ? p.currency : set.currency, maxlength: "3", style: "width:64px;direction:ltr;text-transform:uppercase", "aria-label": "العملة" }),
       periodDays: h("input", { class: "num", type: "number", min: "1", max: "366", value: p ? p.periodDays : 30, "aria-label": "المدة بالأيام" }),
-      active: h("input", { type: "checkbox", checked: p ? p.active : true }) };
+      active: h("input", { type: "checkbox", checked: p ? p.active : true }), ownKey: h("input", { type: "checkbox", checked: !!(p && p.ownKey) }) };
     const lim = {}; for (const [k, t] of LIMIT_COLS) lim[k] = h("input", { class: "num", type: "number", min: "0", value: p && p.limits[k] != null ? p.limits[k] : "", placeholder: "افتراضي", "aria-label": t });
     const eng = {}; const engBox = h("div", { class: "engs" }, ENGINES.map((e) => { eng[e.id] = h("input", { type: "checkbox", checked: !p || !p.engines || p.engines.includes(e.id) }); return h("label", {}, eng[e.id], plainName(e.name)); }));
     const save = async (btn) => {
       const limits = {}; for (const [k] of LIMIT_COLS) if (lim[k].value !== "") limits[k] = +lim[k].value;
       const chosen = ENGINES.filter((e) => eng[e.id].checked).map((e) => e.id);
       if (!chosen.length) return toast("اختر محركاً واحداً على الأقل");
-      const body = { name: f.name.value, description: f.description.value, price: f.price.value === "" ? 0 : +f.price.value, currency: f.currency.value, periodDays: +f.periodDays.value, active: f.active.checked, limits, engines: chosen.length === ENGINES.length ? null : chosen };
+      const body = { name: f.name.value, description: f.description.value, price: f.price.value === "" ? 0 : +f.price.value, currency: f.currency.value, periodDays: +f.periodDays.value, active: f.active.checked, ownKey: f.ownKey.checked, limits, engines: chosen.length === ENGINES.length ? null : chosen };
       btn.disabled = true;
       try { await api(p ? "/api/admin/plans/" + p.id : "/api/admin/plans", { method: p ? "PUT" : "POST", body }); toast(p ? "حُفظت الباقة" : "أُضيفت الباقة"); loadAdmin(); }
       catch (e) { toast(e.message); btn.disabled = false; }
@@ -1069,7 +1091,8 @@ async function loadAdmin() {
       h("td", { style: "min-width:190px" }, f.name, f.description,
         h("div", { style: "display:flex;gap:8px;align-items:center;margin-top:8px" },
           h("button", { class: "btn sm " + (p ? "" : "pri"), type: "button", onclick: (ev) => save(ev.currentTarget) }, icon(p ? "i-check" : "i-plus"), p ? "حفظ" : "إضافة الباقة"),
-          h("label", { style: "display:flex;gap:5px;align-items:center;font-size:13px;color:var(--mute)" }, f.active, "معروضة"), del)),
+          h("label", { style: "display:flex;gap:5px;align-items:center;font-size:13px;color:var(--mute)" }, f.active, "معروضة"),
+          h("label", { style: "display:flex;gap:5px;align-items:center;font-size:13px;color:var(--mute)", title: "المشترك يضيف مفتاح Anthropic الخاص به ويدفع استهلاكه" }, f.ownKey, "بمفتاح المشترك"), del)),
       h("td", {}, h("div", { style: "display:flex;gap:6px" }, f.price, f.currency)),
       h("td", {}, f.periodDays),
       LIMIT_COLS.map(([k]) => h("td", {}, lim[k])),
@@ -1162,7 +1185,7 @@ async function loadMembers() {
     const days = h("input", { type: "number", min: "1", max: "3660", placeholder: "المدة", title: "المدة بالأيام (فارغة = مدة الباقة)", "aria-label": "المدة بالأيام", style: "width:78px" });
     const self = ME && u.id === ME.id;
     return h("tr", { class: "mrow" },
-      h("td", {}, h("div", { class: "nm" }, u.name || "—", u.role === "admin" ? h("span", { class: "badge2 adm" }, "مدير") : null, u.status !== "active" ? h("span", { class: "badge2 off" }, "موقوف") : null), h("div", { class: "sub", dir: "auto" }, u.email)),
+      h("td", {}, h("div", { class: "nm" }, u.name || "—", u.role === "admin" ? h("span", { class: "badge2 adm" }, "مدير") : null, u.status !== "active" ? h("span", { class: "badge2 off" }, "موقوف") : null, u.ownKey ? h("span", { class: "badge2", title: "أضاف مفتاح Anthropic الخاص به" }, "🔑 مفتاح خاص") : null), h("div", { class: "sub", dir: "auto" }, u.email)),
       h("td", {}, u.plan ? [h("div", {}, u.plan.name), h("div", { class: "sub" }, "حتى " + dateAr(u.plan.expires) + " (" + ar(u.plan.daysLeft, "يوم واحد", "يومان", "أيام", "يوماً") + ")")]
         : u.pending ? h("div", { class: "sub" }, "طلب بانتظار التأكيد: " + u.pending.planName) : h("span", { class: "sub" }, "بدون باقة")),
       h("td", { class: "sub" }, ago(u.lastLogin || u.created)),

@@ -19,6 +19,7 @@ const { Agent } = require('./agent');
 const { Cloud } = require('./cloud');
 const { Engines } = require('./engines');
 const { Billing } = require('./billing');
+const { UserKeys } = require('./userkeys');
 const { checkDescription } = require('./guard');
 const { createPathHost } = require('./appHost');
 const { Auth, AuthError, cleanLimits } = require('./auth');
@@ -67,7 +68,8 @@ function createApp({
   const router = new ModelRouter({ manager, store });
   const engine = new BuildEngine({
     router, store,
-    onUsage: (job, model, usage) => { if (job.ownerId && job.ownerId !== 'local') auth.recordTokens(job.ownerId, model.type, usage); },
+    // tokens on a subscriber's own key are paid by them: not counted against their plan
+    onUsage: (job, model, usage) => { if (job.ownerId && job.ownerId !== 'local' && !job.byok) auth.recordTokens(job.ownerId, model.type, usage); },
   });
   if (healthLoop) manager.startHealthLoop();
   const local = new LocalModels({ store, manager, env, log: (event, o) => auth.log(event, o), ...localOpts });
@@ -93,6 +95,9 @@ function createApp({
   // ---- plans and subscriptions (prices set by the administrator) ----
   const billing = new Billing({ db: auth.db, auth, mail, engines, publicUrl: publicUrl || env.RENDER_EXTERNAL_URL || '', log: (event, o) => auth.log(event, o) });
   if (billingSweep) billing.start();
+  // subscribers' own AI keys (encrypted; builds on them never fall back to the platform's key)
+  const userKeys = new UserKeys({ db: auth.db, dataDir, env, engines, log: (event, o) => auth.log(event, o) });
+  billing.hasOwnKey = (id) => userKeys.has(id);
   // starting plans (config/plans_seed.json, or BANNAA_PLANS_SEED): once, when there are none yet
   try {
     const seedFile = env.BANNAA_PLANS_SEED || path.resolve(__dirname, '..', 'config', 'plans_seed.json');
@@ -287,6 +292,17 @@ function createApp({
       const sub = billing.active(user.id);
       return json(res, 200, { user, usage: auth.usageSummary(user.id), limits: auth.limitsFor(user), running: engine.runningFor(user.id), subscription: sub ? { plan: sub.plan.name, expires: sub.expires, daysLeft: sub.daysLeft } : null, requireSubscription: billing.settings().requireSubscription });
     }
+    // ---------- the subscriber's own AI key ----------
+    if (p === '/api/me/key') {
+      if (!needUser()) return;
+      if (m === 'GET') return json(res, 200, userKeys.status(user.id));
+      if (m === 'PUT') {
+        const r = limiter.hit(`ownkey:${user.id}`, 10, 3600000); if (!r.ok) return limited(res, r, 'key checks');
+        const b = await body(req, 8 * 1024);
+        try { return json(res, 200, await userKeys.set(user.id, b.key)); } catch (e) { return fail(res, e); }
+      }
+      if (m === 'DELETE') return json(res, 200, userKeys.remove(user.id));
+    }
     if (p === '/api/me' && m === 'PUT') {
       if (!needUser()) return;
       try { const b = await body(req, 16 * 1024); return json(res, 200, { user: auth.updateProfile(user.id, b) }); } catch (e) { return fail(res, e); }
@@ -465,10 +481,18 @@ function createApp({
       const complexity = complexityOf({ request: b.request, isFix: !!b.isFix, hasBase: !!(existing && existing.cur) && !b.rebuild });
       const useCore = core.settings().enabled;
       const eng = resolveEngine(b.engine || null, b.display || b.request, complexity);
-      const evOut = isAdmin || !eng ? ev : (x) => ev(maskModels(x, eng));
+      const ownRouter = userKeys.routerFor(user.id);
+      const mask = (x) => (isAdmin || !eng ? x : maskModels(x, eng));
+      const evOut = !ownRouter ? (x) => ev(mask(x)) : (x) => {
+        if (x.type === 'error' && x.kind !== 'aborted') userKeys.noteResult(user.id, false, x.message);
+        if (x.type === 'done') userKeys.noteResult(user.id, true);
+        const y = mask(x);
+        ev(y.type === 'error' && y.kind !== 'aborted' ? { ...y, kind: 'own_key_failed', message: 'تعذّر البناء بمفتاحك الخاص من Anthropic: تحقق من رصيده وأنه غير ملغى في console.anthropic.com، أو احذفه لتبني على باقتك.', resumable: false } : y);
+      };
+      if (ownRouter) ev({ type: 'byok', message: 'يبني على مفتاحك الخاص' });
       if (eng) ev({ type: 'engine', id: eng.id, name: eng.name, routedTo: eng.routedTo, routedName: eng.routedName, size: eng.size, label: eng.label });
       // Start a local model only when the chosen engine has no ready backend of its own (cost rule).
-      const engReady = !!eng && manager.candidates(allowedFor(user)).some((x) => eng.prefer.includes(x));
+      const engReady = !!ownRouter || (!!eng && manager.candidates(allowedFor(user)).some((x) => eng.prefer.includes(x)));
       if (!useCore && !engReady) {
         try {
           const started = await local.ensureForTask(complexity, allowedFor(user));
@@ -485,6 +509,7 @@ function createApp({
           assets: b.assets && typeof b.assets === 'object' ? b.assets : null,
           displayRequest: typeof b.display === 'string' ? b.display.slice(0, 4000) : null,
           ...(eng ? { prefer: eng.prefer, call: eng.call, architect: eng.architect, context: eng.instructions ? `Engine instructions (${eng.label}): ${eng.instructions}` : '', engine: { id: eng.id, label: eng.label } } : {}),
+          ...(ownRouter ? { router: ownRouter } : {}),
         }, evOut);
       } catch (e) { evOut({ type: 'error', kind: e.code || 'error', message: e.message, resumable: false }); }
       return res.end();
@@ -524,7 +549,7 @@ function createApp({
       }
       try { buildGate(); } catch (e) { auth.log('build_refused', { userId: user.id, ip, detail: e.code }); return fail(res, e); }
       auth.recordBuildStart(user.id);
-      try { return json(res, 200, await agent.build(user, b, { allowedTypes: allowedFor(user), lang: lang1, resolveEngine: engines ? (prompt, cx) => resolveEngine(b.engine || null, prompt, cx) : null })); }
+      try { return json(res, 200, await agent.build(user, b, { allowedTypes: allowedFor(user), lang: lang1, resolveEngine: engines ? (prompt, cx) => resolveEngine(b.engine || null, prompt, cx) : null, router: userKeys.routerFor(user.id) })); }
       catch (e) { return json(res, e.status || 502, { error: e.message, code: e.code || 'error' }); }
     }
     if ((mm = p.match(/^\/api\/jobs\/([\w-]+)\/resume$/)) && m === 'POST') {
@@ -535,7 +560,7 @@ function createApp({
       const ev = sse(res);
       try { await local.ensureForTask(j.complexity || 'complex', allowedFor(user)); } catch (e) { auth.log('local_model_start_failed', { userId: user.id, detail: e.message }); }
       const evR = isAdmin || !j.engine ? ev : (x) => ev(maskModels(x, j.engine));
-      try { await engine.resume(mm[1], evR, { ownerId: user.id, isAdmin, allowedTypes: allowedFor(user) }); }
+      try { await engine.resume(mm[1], evR, { ownerId: user.id, isAdmin, allowedTypes: allowedFor(user), router: j.byok ? userKeys.routerFor(j.ownerId) : null }); }
       catch (e) { evR({ type: 'error', kind: e.code || 'error', message: e.message, resumable: false }); }
       return res.end();
     }
@@ -569,7 +594,7 @@ function createApp({
         }
         if (p === '/api/admin/billing' && m === 'PUT') return json(res, 200, billing.updateSettings(await body(req, 16 * 1024)));
         // members: every account with its plan; change a member's plan directly
-        if (p === '/api/admin/members' && m === 'GET') return json(res, 200, { members: billing.members(url.searchParams.get('q') || ''), plans: billing.plans({ all: true }), platform: platform() });
+        if (p === '/api/admin/members' && m === 'GET') return json(res, 200, { members: billing.members(url.searchParams.get('q') || '').map((u) => ({ ...u, ownKey: userKeys.has(u.id) })), plans: billing.plans({ all: true }), platform: platform() });
         if ((mm = p.match(/^\/api\/admin\/users\/(u[0-9a-f]{16})\/plan$/))) {
           if (m === 'POST') { const b = await body(req, 16 * 1024); return json(res, 200, await billing.assign(mm[1], String(b.planId || ''), { days: b.days, actor, note: b.note })); }
           if (m === 'DELETE') return json(res, 200, billing.endActive(mm[1], actor));
@@ -854,7 +879,7 @@ function createApp({
     });
   });
   return {
-    server, store, auth, manager, router, engine, engines, billing, ready, local, cloud, memory, core, selfDev, publisher, agent,
+    server, store, auth, manager, router, engine, engines, billing, userKeys, ready, local, cloud, memory, core, selfDev, publisher, agent,
     close: async () => { billing.stop(); await local.shutdown().catch(() => {}); manager.stopHealthLoop(); clearInterval(limiter.timer); return new Promise((r) => { server.closeAllConnections && server.closeAllConnections(); server.close(() => { try { auth.db.close(); } catch { /* already closed */ } r(); }); }); },
   };
 }

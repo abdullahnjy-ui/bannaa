@@ -32,6 +32,9 @@ class Billing {
         requested INTEGER NOT NULL, started INTEGER, expires INTEGER, decided_by TEXT, reminded INTEGER NOT NULL DEFAULT 0, updated INTEGER NOT NULL);
       CREATE INDEX IF NOT EXISTS subs_user ON subscriptions(user_id, status);
     `);
+    // plans that run on the subscriber's own AI key (added after the first version of the table)
+    if (!db.prepare('PRAGMA table_info(plans)').all().some((c) => c.name === 'own_key')) db.exec('ALTER TABLE plans ADD COLUMN own_key INTEGER NOT NULL DEFAULT 0');
+    this.hasOwnKey = () => false; // set by the app: does this user have their own AI key saved?
     // Plan limits feed the existing limit checks; the subscription gate joins the build quota check.
     auth.planLimits = (userId) => { const s = this.active(userId); return s ? s.plan.limits : null; };
     auth.subscriptionGate = (user) => this.gate(user);
@@ -68,7 +71,7 @@ class Billing {
   planView(r) {
     if (!r) return null;
     return { id: r.id, name: r.name, description: r.description, price: r.price, currency: r.currency, periodDays: r.period_days,
-      limits: JSON.parse(r.limits || '{}'), engines: r.engines ? JSON.parse(r.engines) : null, active: !!r.active, sort: r.sort, created: r.created, updated: r.updated };
+      limits: JSON.parse(r.limits || '{}'), engines: r.engines ? JSON.parse(r.engines) : null, ownKey: !!r.own_key, active: !!r.active, sort: r.sort, created: r.created, updated: r.updated };
   }
   plans({ all = false } = {}) {
     return this.db.prepare(`SELECT * FROM plans ${all ? '' : 'WHERE active=1'} ORDER BY sort, price`).all().map((r) => this.planView(r));
@@ -99,6 +102,7 @@ class Billing {
         out.engines = ids;
       }
     } else out.engines = cur.engines === undefined ? null : cur.engines;
+    out.ownKey = b.ownKey !== undefined ? !!b.ownKey : !!cur.ownKey;
     out.active = b.active !== undefined ? !!b.active : (cur.active === undefined ? true : cur.active);
     out.sort = b.sort !== undefined ? Math.floor(+b.sort || 0) : (cur.sort || 0);
     return out;
@@ -106,8 +110,8 @@ class Billing {
   createPlan(b, actor) {
     const p = this.cleanPlan(b || {});
     const id = 'pl' + crypto.randomBytes(5).toString('hex'), t = this.now();
-    this.db.prepare('INSERT INTO plans(id,name,description,price,currency,period_days,limits,engines,active,sort,created,updated) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)')
-      .run(id, p.name, p.description, p.price, p.currency, p.periodDays, JSON.stringify(p.limits), p.engines ? JSON.stringify(p.engines) : null, p.active ? 1 : 0, p.sort, t, t);
+    this.db.prepare('INSERT INTO plans(id,name,description,price,currency,period_days,limits,engines,own_key,active,sort,created,updated) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)')
+      .run(id, p.name, p.description, p.price, p.currency, p.periodDays, JSON.stringify(p.limits), p.engines ? JSON.stringify(p.engines) : null, p.ownKey ? 1 : 0, p.active ? 1 : 0, p.sort, t, t);
     this.log('plan_created', { userId: actor, detail: { id, name: p.name, price: p.price, currency: p.currency } });
     return this.plan(id);
   }
@@ -115,8 +119,8 @@ class Billing {
     const cur = this.plan(id);
     if (!cur) throw new BillingError('not_found', 'الباقة غير موجودة.', 404);
     const p = this.cleanPlan(b || {}, cur);
-    this.db.prepare('UPDATE plans SET name=?,description=?,price=?,currency=?,period_days=?,limits=?,engines=?,active=?,sort=?,updated=? WHERE id=?')
-      .run(p.name, p.description, p.price, p.currency, p.periodDays, JSON.stringify(p.limits), p.engines ? JSON.stringify(p.engines) : null, p.active ? 1 : 0, p.sort, this.now(), cur.id);
+    this.db.prepare('UPDATE plans SET name=?,description=?,price=?,currency=?,period_days=?,limits=?,engines=?,own_key=?,active=?,sort=?,updated=? WHERE id=?')
+      .run(p.name, p.description, p.price, p.currency, p.periodDays, JSON.stringify(p.limits), p.engines ? JSON.stringify(p.engines) : null, p.ownKey ? 1 : 0, p.active ? 1 : 0, p.sort, this.now(), cur.id);
     this.log('plan_updated', { userId: actor, detail: { id: cur.id, price: p.price, active: p.active } });
     return this.plan(cur.id);
   }
@@ -271,8 +275,11 @@ class Billing {
 
   // ---------- rules used by the build routes ----------
   gate(user) {
-    if (!this.settings().requireSubscription || user.role === 'admin') return;
-    if (!this.active(user.id)) throw new AuthError('subscription_required', 'البناء يحتاج اشتراكاً فعّالاً. اختر باقة من صفحة الباقات.', 402);
+    if (user.role === 'admin') return;
+    const a = this.active(user.id);
+    if (this.settings().requireSubscription && !a) throw new AuthError('subscription_required', 'البناء يحتاج اشتراكاً فعّالاً. اختر باقة من صفحة الباقات.', 402);
+    // a plan that runs on the subscriber's own key needs that key saved
+    if (a && a.plan.ownKey && !this.hasOwnKey(user.id)) throw new AuthError('own_key_required', 'باقتك تعمل بمفتاحك الخاص من Anthropic. أضف مفتاحك في صفحة الباقات ← «مفتاحك الخاص».', 402);
   }
   /** Engines a user's plan allows (null: all). */
   allowedEngines(user) { if (user.role === 'admin') return null; const s = this.active(user.id); return s && s.plan.engines ? s.plan.engines : null; }

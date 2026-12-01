@@ -93,6 +93,7 @@ class BuildEngine {
    */
   constructor({ router, store, onUsage = () => {} }) {
     this.router = router;
+    this.jobRouters = new Map(); // jobId -> router holding only a subscriber's own key (in memory)
     this.store = store;
     this.onUsage = onUsage;
     this.running = new Map(); // jobId -> { ctl, ownerId }
@@ -140,7 +141,7 @@ class BuildEngine {
     const job = {
       id: `j${Date.now().toString(36)}${crypto.randomBytes(3).toString('hex')}`,
       ownerId, projectId: pr.id, request: opts.request, isFix: !!opts.isFix, lang: opts.lang || 'ar',
-      allowedTypes: opts.allowedTypes || null, prefer: opts.prefer || null, core: opts.core || null, engine: opts.engine || null, call: opts.call || null,
+      allowedTypes: opts.allowedTypes || null, prefer: opts.prefer || null, core: opts.core || null, engine: opts.engine || null, call: opts.call || null, byok: !!opts.router,
       complexity: opts.complexity || complexityOf({ request: opts.request, isFix: opts.isFix, hasBase: !opts.rebuild && !!pr.cur }),
       baseVersion: opts.rebuild ? null : (pr.cur || null),
       status: 'running', stage: 'queued', created: Date.now(), updated: Date.now(),
@@ -151,6 +152,7 @@ class BuildEngine {
     job.prompt = buildPrompt({ request: job.request, isFix: job.isFix, base: pr.base, history: pr.history, currentHtml: job.baseVersion ? shrinkAssets(latest, pr.assets) : null, lang: job.lang });
     // The AI Core adds its plan (requirements, design, data model) and reusable parts from memory.
     if (opts.context) job.prompt += `\n\n${opts.context}`;
+    if (opts.router) this.jobRouters.set(job.id, opts.router);
     this.store.saveJob(job);
     if (opts.displayRequest) job.display = String(opts.displayRequest).slice(0, 4000);
     if (!job.isFix) this.addMsg(ownerId, pr.id, { r: 'user', t: job.display || job.request });
@@ -159,12 +161,14 @@ class BuildEngine {
   }
 
   /** Resume an interrupted or failed job from its last checkpoint. Only its owner (or an admin) may resume it. */
-  async resume(jobId, onEvent = () => {}, { ownerId = null, isAdmin = false, allowedTypes } = {}) {
+  async resume(jobId, onEvent = () => {}, { ownerId = null, isAdmin = false, allowedTypes, router = null } = {}) {
     const job = this.store.getJob(jobId);
     if (!job || (!isAdmin && ownerId && job.ownerId !== ownerId)) throw Object.assign(new Error('job not found'), { code: 'not_found' });
     if (job.status === 'done') throw Object.assign(new Error('job already finished'), { code: 'done' });
     if (this.running.has(jobId)) throw Object.assign(new Error('job is already running'), { code: 'running' });
     if (allowedTypes !== undefined) job.allowedTypes = allowedTypes;
+    // a job started on the subscriber's own key continues only on it
+    if (job.byok) { if (!router) throw Object.assign(new Error('This build used your own AI key, which is no longer saved. Add it again to continue.'), { code: 'own_key_missing' }); this.jobRouters.set(jobId, router); }
     job.status = 'running'; job.error = null; job.updated = Date.now();
     this.store.saveJob(job);
     this.store.append('tasks', { event: 'job_resumed', jobId, fromChars: (job.partial || '').length });
@@ -196,7 +200,8 @@ class BuildEngine {
       try { this.onUsage(job, r.model, r.usage); } catch { /* accounting must never break a build */ }
     };
     try {
-      let r = await this.router.generate(messages, { ...hooks, initialPartial: job.partial || '' });
+      const router = this.jobRouters.get(job.id) || this.router;
+      let r = await router.generate(messages, { ...hooks, initialPartial: job.partial || '' });
       account(r);
       job.partial = r.text; save();
       let p = parseOutput(r.text);
@@ -204,7 +209,7 @@ class BuildEngine {
       if (p && !p.complete) {
         job.stage = 'continuing truncated output'; save();
         onEvent({ type: 'stage', stage: 'continue' });
-        r = await this.router.generate(messages, { ...hooks, initialPartial: r.text });
+        r = await router.generate(messages, { ...hooks, initialPartial: r.text });
         account(r);
         job.partial = r.text; save();
         p = parseOutput(r.text);
@@ -237,7 +242,7 @@ class BuildEngine {
       onEvent(ev);
       return ev;
     } finally {
-      this.running.delete(job.id);
+      this.running.delete(job.id); this.jobRouters.delete(job.id);
     }
   }
 }

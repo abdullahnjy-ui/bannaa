@@ -170,14 +170,14 @@ class AICore {
   }
 
   // ----- a small model call (analysis, design, docs) -----
-  async ask(role, prompt, { ownerId, allowedTypes, signal, json = true, choice, arch = null }) {
+  async ask(role, prompt, { ownerId, allowedTypes, signal, json = true, choice, arch = null, router = null }) {
     const t0 = Date.now();
     // arch: the "architect" role of models_config.yaml (its engines first, its max_tokens/temperature/cost cap).
     const id = arch ? null : await this.ready(choice);
     try {
       const prefer = arch ? [...arch.prefer, ...(choice && choice.modelId ? [choice.modelId] : [])] : id ? [id] : null;
-      const r = await this.router.generate([{ role: 'user', content: prompt }], { allowedTypes, prefer, task: `core:${role}`, signal, call: arch ? arch.call : null });
-      try { this.engine.onUsage({ ownerId }, r.model, r.usage); } catch { /* accounting never breaks a build */ }
+      const r = await (router || this.router).generate([{ role: 'user', content: prompt }], { allowedTypes, prefer, task: `core:${role}`, signal, call: arch ? arch.call : null });
+      try { this.engine.onUsage({ ownerId, byok: !!router }, r.model, r.usage); } catch { /* accounting never breaks a build */ }
       const out = json ? parseJSON(r.text) : stripFences(r.text);
       return { out, model: r.model, ms: Date.now() - t0, raw: r.text };
     } catch (e) { return { out: null, error: e.message, ms: Date.now() - t0 }; }
@@ -224,7 +224,7 @@ class AICore {
     let spec = analyzeHeuristic(opts.request, lang);
     if (tReq) {
       tReq.status = 'running'; emit(tReq);
-      const r = await this.ask('requirements', PROMPTS.requirements(opts.request), { ownerId, allowedTypes, choice: tReq.choice, arch: opts.architect || null });
+      const r = await this.ask('requirements', PROMPTS.requirements(opts.request), { ownerId, allowedTypes, choice: tReq.choice, arch: opts.architect || null, router: opts.router || null });
       const v = validSpec(r.out);
       if (v) spec = v;
       tReq.status = v ? 'done' : 'fallback'; tReq.model = r.model ? r.model.id : tReq.model; tReq.ms = r.ms;
@@ -239,7 +239,7 @@ class AICore {
     let design = null;
     if (tUi) {
       tUi.status = 'running'; emit(tUi);
-      const r = await this.ask('ui', PROMPTS.ui(opts.request, spec), { ownerId, allowedTypes, choice: tUi.choice, arch: opts.architect || null });
+      const r = await this.ask('ui', PROMPTS.ui(opts.request, spec), { ownerId, allowedTypes, choice: tUi.choice, arch: opts.architect || null, router: opts.router || null });
       design = validDesign(r.out);
       tUi.status = design ? 'done' : 'fallback'; tUi.model = r.model ? r.model.id : tUi.model; tUi.ms = r.ms;
       if (r.model) this.memory.recordPerf('ui', r.model.id, { ok: !!design, ms: r.ms });
@@ -318,7 +318,7 @@ class AICore {
     // ---- 6. docs ----
     if (tDocs) {
       tDocs.status = 'running'; emit(tDocs);
-      const r = await this.ask('docs', PROMPTS.docs(spec, lang), { ownerId, allowedTypes, choice: tDocs.choice, json: false, arch: opts.architect || null });
+      const r = await this.ask('docs', PROMPTS.docs(spec, lang), { ownerId, allowedTypes, choice: tDocs.choice, json: false, arch: opts.architect || null, router: opts.router || null });
       tDocs.status = r.out ? 'done' : 'failed'; tDocs.model = r.model ? r.model.id : tDocs.model;
       if (r.out) { this.engine.addMsg(ownerId, opts.project.id, { r: 'sys', k: 'docs', t: r.out.slice(0, 3000) }); final.docs = r.out.slice(0, 3000); }
       if (r.model) this.memory.recordPerf('docs', r.model.id, { ok: !!r.out, ms: r.ms });
