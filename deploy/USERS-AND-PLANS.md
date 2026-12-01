@@ -65,10 +65,12 @@
   - **المستخدمون والمشتركون:** كل الحسابات مع الباقة وتاريخ انتهائها؛ تعيين باقة بمدة تختارها، إنهاء الباقة، إيقاف/تفعيل الحساب، جعله مديراً، رابط كلمة مرور جديدة.
   - **الباقات والطلبات:** إضافة الباقات وتعديل أسعارها ومميزاتها، تأكيد طلبات الاشتراك، إعدادات الدفع.
   - **البريد والإعدادات:** مزوّد البريد ورسالة تجربة، التسجيل مفتوح/مغلق.
-- `/control` الإعدادات المتقدمة (النماذج، الأمان، السجلات، السحابة).
+- `/#projects` «مشاريعي»: مشاريع المشترك وحده (معاينة، تعديل، فتح المنشور، حذف).
+- `/editor` المحرر المتقدم: **للأدمن فقط** (مساحة عمل الأدمن). المشترك يُحوَّل إلى «مشاريعي»، والزائر إلى الصفحة الرئيسية.
+- `/control` الإعدادات المتقدمة (النماذج، الأمان، السجلات، السحابة) — للأدمن فقط.
 
 ## API الإدارة
-`GET /api/admin/members?q=` · `GET /api/admin/invoices` · `POST|DELETE /api/admin/users/{id}/plan {planId, days}` · `PUT /api/admin/users/{id} {status, role, ...}` · `POST /api/admin/users/{id}/reset-link` · `GET|POST /api/admin/plans` · `PUT|DELETE /api/admin/plans/{id}` · `GET /api/admin/subscriptions` · `POST /api/admin/subscriptions/{id}/approve|reject` · `PUT /api/admin/billing` · `GET|PUT /api/admin/mail` · `POST /api/admin/mail/test` · `GET|PUT /api/admin/platform`.
+`GET /api/admin/members?q=` · `GET /api/admin/invoices` · `POST|DELETE /api/admin/users/{id}/plan {planId, days}` · `PUT /api/admin/users/{id} {status, role, ...}` · `POST /api/admin/users/{id}/reset-link` · `DELETE /api/admin/users/{id}` (حذف مشترك نهائياً: الحساب والجلسات والمفتاح والاشتراكات والمشاريع والتطبيقات المنشورة والنسخ والذاكرة؛ الفواتير تبقى كسجل مالي؛ المدير لا يُحذف قبل إلغاء إدارته، ولا يحذف أحد نفسه) · `GET|POST /api/admin/plans` · `PUT|DELETE /api/admin/plans/{id}` · `GET /api/admin/subscriptions` · `POST /api/admin/subscriptions/{id}/approve|reject` · `PUT /api/admin/billing` · `GET|PUT /api/admin/mail` · `POST /api/admin/mail/test` · `GET|PUT /api/admin/platform`.
 
 ## عزل البيانات (Strict Multi-Tenancy)
 
@@ -154,7 +156,7 @@ CREATE TABLE sites(
 ### 3. حماية الأدمن
 - `role` قيمتان فقط، الافتراضي `subscriber`. التسجيل وتعديل الملف الشخصي يتجاهلان أي `role` مرسَل؛ تغييره ممكن فقط من مدير عبر `PUT /api/admin/users/{id}`.
 - **حارس الواجهات البرمجية:** كل `/api/admin/*` تمر بـ `requireAdmin` ← غير المدير يحصل على 403 ويُسجَّل `admin_denied`.
-- **حارس الصفحات:** `/admin`، `/admin/*`، `/control`، `/control.html` ← المشترك يُطرد فوراً بتحويل 302 إلى `/#dashboard`، والزائر إلى `/`. وفي الواجهة: فتح `#admin` لغير المدير يعيده إلى لوحته.
+- **حارس الصفحات:** `/editor`، `/index.html`، `/admin`، `/admin/*`، `/control`، `/control.html` ← المشترك يُطرد فوراً بتحويل 302 إلى `/#dashboard`، والزائر إلى `/`. وفي الواجهة: فتح `#admin` لغير المدير يعيده إلى لوحته.
 
 ### 4. لماذا ليس Supabase RLS؟
 بنّاء يستخدم SQLite مدمجة (لا خدمة مدفوعة إضافية). SQLite لا تملك RLS، لذلك الضمان = قيود القاعدة (CHECK + Triggers) + الشرط الإلزامي `user_id` في كل استعلام بالخادم + اختبارات آلية (`server/test/isolation.test.js`). لو نُقلت المنصة يوماً إلى Postgres/Supabase فهذه السياسات المكافئة:

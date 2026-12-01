@@ -672,6 +672,30 @@ function createApp({
           return json(res, 200, u);
         } catch (e) { return fail(res, e); }
       }
+      if ((mm = p.match(/^\/api\/admin\/users\/(u[0-9a-f]{16})$/)) && m === 'DELETE') {
+        // Delete a subscriber: account, sign-ins, own key, subscriptions, projects, published apps, backups, memory.
+        // Invoices are kept as financial records. Administrators must be demoted first; nobody deletes their own account here.
+        const u = auth.get(mm[1]); if (!u) return json(res, 404, { error: 'not found', code: 'not_found' });
+        if (user && u.id === user.id) return json(res, 409, { error: 'لا يمكنك حذف حسابك أنت.', code: 'self' });
+        if (u.role === 'admin') return json(res, 409, { error: 'هذا الحساب مدير. ألغِ صلاحية الإدارة أولاً ثم احذفه.', code: 'is_admin' });
+        for (const [jid, r] of engine.running) if (r.ownerId === u.id) { try { engine.cancel(jid, { isAdmin: true }); } catch { /* already stopping */ } }
+        const actorUser = user || { id: 'api-key', role: 'admin' };
+        for (const sId of auth.db.prepare('SELECT id FROM sites WHERE user_id=?').all(u.id).map((r) => r.id)) { try { cloud.unpublish(actorUser, sId); } catch { /* gone */ } }
+        for (const b of auth.db.prepare('SELECT file FROM backups WHERE user_id=?').all(u.id)) { try { fs.rmSync(path.resolve(cloud.backupsDir, path.basename(b.file)), { force: true }); } catch { /* gone */ } }
+        const counts = { projects: store.listProjects(u.id, { includeArchived: true }).length, sites: 0 };
+        fs.rmSync(store.p('projects', store.safeId(u.id)), { recursive: true, force: true });
+        const ids = auth.db.prepare('SELECT id FROM memory_items WHERE user_id=?').all(u.id).map((r) => r.id); for (const i of ids) memory.remove(i);
+        auth.db.exec('BEGIN');
+        try {
+          for (const t of ['sessions', 'resets', 'usage', 'build_events', 'user_keys', 'subscriptions', 'backups', 'core_runs', 'publish_log']) {
+            if (auth.db.prepare(`SELECT 1 FROM sqlite_master WHERE type='table' AND name=?`).get(t)) auth.db.prepare(`DELETE FROM ${t} WHERE user_id=?`).run(u.id);
+          }
+          auth.db.prepare('DELETE FROM users WHERE id=?').run(u.id);
+          auth.db.exec('COMMIT');
+        } catch (e) { auth.db.exec('ROLLBACK'); return fail(res, e); }
+        auth.log('user_deleted', { userId: u.id, email: u.email, ip, detail: { by: actor, projects: counts.projects } });
+        return json(res, 200, { ok: true, deleted: { id: u.id, email: u.email, projects: counts.projects } });
+      }
       if ((mm = p.match(/^\/api\/admin\/users\/(u[0-9a-f]{16})\/reset-link$/)) && m === 'POST') {
         const u = auth.get(mm[1]); if (!u) return json(res, 404, { error: 'not found' });
         const token = auth.issueReset(u.id);
@@ -880,16 +904,18 @@ function createApp({
 
     // ---------- admin pages: guarded on the server (route guard) ----------
     // Not an administrator -> sent away at once (subscriber to their dashboard, visitor to sign-in); logged.
-    if ((m === 'GET' || m === 'HEAD') && (p === '/control' || p === '/control.html' || p === '/admin' || p.startsWith('/admin/'))) {
+    // The advanced editor (/editor) is the administrator's own workspace; subscribers have «مشاريعي» (/#projects).
+    const editorPage = p === '/editor' || p === '/index.html';
+    if ((m === 'GET' || m === 'HEAD') && (editorPage || p === '/control' || p === '/control.html' || p === '/admin' || p.startsWith('/admin/'))) {
       if (!isAdmin) {
         auth.log('admin_denied', { userId: user ? user.id : null, ip, detail: `page ${p}` });
-        res.writeHead(302, { location: user ? '/#dashboard' : '/', 'cache-control': 'no-store' }); return res.end();
+        res.writeHead(302, { location: user ? (editorPage ? '/#projects' : '/#dashboard') : '/' + (editorPage && /^\?reset=[\w-]+$/.test(url.search) ? url.search : ''), 'cache-control': 'no-store' }); return res.end();
       }
       if (p.startsWith('/admin')) { res.writeHead(302, { location: '/#admin', 'cache-control': 'no-store' }); return res.end(); }
     }
     // ---------- static web app ----------
     if (m === 'GET' && !isApi) {
-      // '/' is the studio (build + publish). The full editor with projects is at /editor; password-reset links still open it.
+      // '/' is the studio (build, my projects, dashboard, plans). /editor is the administrator's advanced editor.
       const rel = p === '/' ? 'studio.html' : p === '/studio' ? 'studio.html' : p === '/editor' ? 'index.html' : p === '/control' ? 'control.html' : p === '/publish' ? 'publish.html' : p.slice(1);
       const file = path.resolve(webDir, rel);
       if (!file.startsWith(path.resolve(webDir) + path.sep)) return json(res, 403, { error: 'forbidden' });

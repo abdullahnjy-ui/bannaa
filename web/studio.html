@@ -233,6 +233,16 @@ td.act{white-space:nowrap;text-align:end}
   .meter{padding:13px}
 }
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+  .pgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:16px}
+  .pcard{background:var(--panel);border:1px solid var(--line);border-radius:var(--r3);overflow:hidden;display:flex;flex-direction:column}
+  .pcard .thumb{height:160px;background:#fff;position:relative;overflow:hidden;cursor:pointer;border-bottom:1px solid var(--line)}
+  .pcard:hover{border-color:var(--line2)}
+  .pcard .thumb iframe{width:400%;height:400%;transform:scale(.25);transform-origin:top right;border:0;pointer-events:none}
+  .pcard .pm{padding:12px 14px;display:flex;flex-direction:column;gap:4px}
+  .pcard .pm b{font-size:15px;color:var(--text)}
+  .pcard .pm .sub{color:var(--mute);font-size:13px}
+  .pcard .pa{display:flex;gap:6px;flex-wrap:wrap;padding:0 14px 14px;margin-top:auto}
+  .btn.danger{color:var(--bad)} .btn.danger:hover{border-color:var(--bad)}
 </style>
 </head>
 <body>
@@ -285,7 +295,8 @@ td.act{white-space:nowrap;text-align:end}
     <a href="#build" data-view="build"><svg class="ic"><use href="#i-build"/></svg>البناء</a>
     <a href="#dashboard" data-view="dashboard"><svg class="ic"><use href="#i-dash"/></svg>لوحة التحكم</a>
     <a href="#plans" data-view="plans" id="navPlans"><svg class="ic"><use href="#i-card"/></svg>الباقات</a>
-    <a href="/editor" id="navEditor"><svg class="ic"><use href="#i-code"/></svg>المحرر</a>
+    <a href="#projects" data-view="projects" id="navProjects"><svg class="ic"><use href="#i-folder"/></svg>مشاريعي</a>
+    <a href="/editor" id="navEditor" hidden><svg class="ic"><use href="#i-code"/></svg>المحرر</a>
     <a href="#admin" data-view="admin" id="navAdmin" hidden><svg class="ic"><use href="#i-admin"/></svg>الإدارة</a>
   </div>
   <div class="sp"></div>
@@ -409,7 +420,7 @@ td.act{white-space:nowrap;text-align:end}
     <div class="dash">
       <div class="head">
         <h2 id="hello">لوحة التحكم</h2>
-        <a class="btn" href="/editor" id="dashEditor"><svg class="ic sm"><use href="#i-code"/></svg>المحرر المتقدم</a>
+        <a class="btn" href="/editor" id="dashEditor" hidden><svg class="ic sm"><use href="#i-code"/></svg>المحرر المتقدم</a>
         <a class="btn pri" href="#build" data-new="1"><svg class="ic sm"><use href="#i-plus"/></svg>تطبيق جديد</a>
       </div>
       <div class="none" id="dashLogin" hidden><p>سجّل الدخول من صفحة البناء لترى مشاريعك وتطبيقاتك المنشورة.</p><a class="btn pri" href="#build">تسجيل الدخول</a></div>
@@ -432,6 +443,18 @@ td.act{white-space:nowrap;text-align:end}
           </div>
         </div>
       </div>
+    </div>
+  </section>
+  <!-- ================= my projects ================= -->
+  <section class="view" id="v-projects" aria-label="مشاريعي" hidden>
+    <div class="dash">
+      <div class="head">
+        <h2>مشاريعي <span class="n" id="myProjN"></span></h2>
+        <a class="btn pri" href="#build" data-new="1"><svg class="ic sm"><use href="#i-plus"/></svg>تطبيق جديد</a>
+      </div>
+      <p class="sub" style="margin:-6px 0 16px;color:var(--dim)">مشاريعك أنت فقط. لا يراها أي مشترك آخر.</p>
+      <div class="none" id="myProjLogin" hidden><p>سجّل الدخول من صفحة البناء لترى مشاريعك.</p><a class="btn pri" href="#build">تسجيل الدخول</a></div>
+      <div class="pgrid" id="myProjects"></div>
     </div>
   </section>
   <!-- ================= admin ================= -->
@@ -507,10 +530,11 @@ async function api(path, opt = {}) {
 
 // ---------- views ----------
 function route() {
-  const v = { "#dashboard": "dashboard", "#plans": "plans", "#admin": "admin" }[location.hash] || "build";
-  for (const x of ["build", "dashboard", "plans", "admin"]) $("v-" + x).hidden = v !== x;
+  const v = { "#dashboard": "dashboard", "#projects": "projects", "#plans": "plans", "#admin": "admin" }[location.hash] || "build";
+  for (const x of ["build", "dashboard", "projects", "plans", "admin"]) $("v-" + x).hidden = v !== x;
   document.querySelectorAll(".nav a[data-view]").forEach((a) => { if (a.dataset.view === v) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); });
   if (v === "dashboard") (MODE === "local" ? localDashboard() : loadDashboard());
+  if (v === "projects") (MODE === "local" ? (location.hash = "#dashboard") : loadMyProjects());
   if (v === "plans") loadPlans();
   if (v === "admin") loadAdminPage();
 }
@@ -543,6 +567,8 @@ async function loadMe() {
 }
 function paintMe() {
   $("acct").hidden = !!ME; $("navOut").hidden = !ME; $("navAdmin").hidden = !(ME && ME.role === "admin");
+  // the advanced editor is the administrator's workspace; subscribers use «مشاريعي»
+  const adm = !!(ME && ME.role === "admin"); $("navEditor").hidden = !adm; $("dashEditor").hidden = !adm;
   $("whoChip").hidden = !ME; if (ME) $("whoChip").lastChild.textContent = ME.name || ME.email;
   $("goBtn").disabled = !ME;
 }
@@ -704,7 +730,7 @@ async function loadDashboard() {
       h("td", {}, h("div", { class: "nm" }, p.name), h("div", { class: "sub" }, "الإصدار " + (p.cur || 0) + (p.lastModel ? " · " + plainName(p.lastModel) : ""))),
       h("td", { class: "sub" }, ago(p.updated)),
       h("td", {}, s ? h("span", { class: "st " + s.status }, s.status === "running" ? "منشور" : s.status === "stopped" ? "متوقف" : "موقوف") : h("span", { class: "sub" }, "غير منشور")),
-      h("td", { class: "act" }, p.cur ? h("button", { class: "btn sm", type: "button", onclick: () => openProject(p, s) }, icon("i-edit"), "تعديل") : null, " ", h("a", { class: "btn sm ghost", href: "/editor", title: "فتح في المحرر المتقدم" }, icon("i-code")))); }))));
+      h("td", { class: "act" }, p.cur ? h("button", { class: "btn sm", type: "button", onclick: () => openProject(p, s) }, icon("i-edit"), "تعديل") : null, ME && ME.role === "admin" ? [" ", h("a", { class: "btn sm ghost", href: "/editor", title: "فتح في المحرر المتقدم" }, icon("i-code"))] : null)); }))));
   // sites
   const sites = pub.sites || [];
   $("siteN").textContent = "(" + sites.length.toLocaleString("ar") + ")";
@@ -724,6 +750,35 @@ async function loadDashboard() {
     h("span", {}, (ACT[x.action] || x.action) + " " + ((sites.find((s) => s.id === x.siteId) || {}).projectName || "")), h("time", { datetime: new Date(x.at).toISOString() }, ago(x.at))))
     : [h("li", {}, "لا توجد عمليات بعد.")]));
 
+}
+// ---------- my projects (each subscriber sees only their own; the server scopes every request) ----------
+async function loadMyProjects() {
+  await loadMe();
+  $("myProjLogin").hidden = !!ME; $("myProjects").hidden = !ME;
+  if (!ME) { $("myProjN").textContent = ""; return; }
+  let projects = [], pub = { sites: [] };
+  try { [projects, pub] = await Promise.all([api("/api/projects"), api("/api/publish")]); } catch (e) { toast(e.message); }
+  const siteOf = Object.fromEntries((pub.sites || []).map((s) => [s.projectId, s]));
+  const live = projects.filter((p) => !p.archived).sort((a, b) => b.updated - a.updated);
+  $("myProjN").textContent = "(" + live.length.toLocaleString("ar") + ")";
+  if (!live.length) return $("myProjects").replaceChildren(h("div", { class: "none" }, h("p", {}, "لا مشاريع بعد. صف فكرتك في صفحة البناء وسيُبنى أول تطبيق خلال دقائق."), h("a", { class: "btn pri", href: "#build", "data-new": "1" }, icon("i-plus"), "تطبيق جديد")));
+  $("myProjects").replaceChildren(...live.map((p) => {
+    const s = siteOf[p.id];
+    const th = h("div", { class: "thumb", title: "فتح للتعديل", onclick: () => p.cur && openProject(p, s) });
+    if (p.cur) api("/api/projects/" + encodeURIComponent(p.id) + "/versions/" + p.cur).then((html) => { const f = document.createElement("iframe"); f.setAttribute("sandbox", "allow-scripts"); f.setAttribute("tabindex", "-1"); f.setAttribute("aria-hidden", "true"); f.srcdoc = html; th.appendChild(f); }).catch(() => {});
+    const del = h("button", { class: "btn sm ghost", type: "button", title: "حذف المشروع" }, icon("i-trash"));
+    del.onclick = async () => {
+      if (!del.dataset.c) { del.dataset.c = "1"; del.replaceChildren(icon("i-trash"), " اضغط مرة أخرى للحذف"); setTimeout(() => { del.dataset.c = ""; del.replaceChildren(icon("i-trash")); }, 3000); return; }
+      try { await api("/api/projects/" + encodeURIComponent(p.id) + "/archive", { method: "POST", body: {} }); toast("حُذف المشروع"); loadMyProjects(); } catch (e) { toast(e.message); }
+    };
+    return h("div", { class: "pcard" }, th,
+      h("div", { class: "pm" }, h("b", {}, p.name), h("span", { class: "sub" }, "الإصدار " + (p.cur || 0) + " · " + ago(p.updated)),
+        s ? h("span", { class: "st " + s.status }, s.status === "running" ? "منشور" : s.status === "stopped" ? "متوقف" : "موقوف") : h("span", { class: "sub" }, "غير منشور")),
+      h("div", { class: "pa" },
+        p.cur ? h("button", { class: "btn sm pri", type: "button", onclick: () => openProject(p, s) }, icon("i-edit"), "تعديل") : null,
+        s && s.url ? h("a", { class: "btn sm", href: s.url, target: "_blank", rel: "noopener" }, icon("i-ext"), "فتح") : null,
+        del));
+  }));
 }
 async function siteAct(s, action) {
   try { await api("/api/publish/" + s.id + "/" + action, { method: "POST", body: {} }); toast({ stop: "أُوقف التطبيق", start: "شُغّل التطبيق", update: "نُشر الإصدار الأحدث" }[action]); loadDashboard(); }
@@ -1209,7 +1264,12 @@ async function loadMembers() {
         self ? null : h("button", { class: "btn sm ghost", type: "button", onclick: () => setUser(u, { status: u.status === "active" ? "disabled" : "active" }, u.status === "active" ? "أُوقف الحساب" : "فُعّل الحساب") }, icon(u.status === "active" ? "i-stop" : "i-play"), u.status === "active" ? "إيقاف الحساب" : "تفعيل الحساب"),
         self ? null : h("button", { class: "btn sm ghost", type: "button", onclick: () => setUser(u, { role: u.role === "admin" ? "subscriber" : "admin" }, u.role === "admin" ? "صار مستخدماً عادياً" : "صار مديراً") }, icon("i-admin"), u.role === "admin" ? "إلغاء الإدارة" : "اجعله مديراً"),
         h("button", { class: "btn sm ghost", type: "button", title: "رابط لتعيين كلمة مرور جديدة لهذا المستخدم", onclick: async () => {
-          try { const r = await api("/api/admin/users/" + u.id + "/reset-link", { method: "POST", body: {} }); try { await navigator.clipboard.writeText(r.link); toast("نُسخ رابط الاستعادة (صالح 30 دقيقة)"); } catch (_) { prompt2(r.link); } } catch (e) { toast(e.message); } } }, icon("i-copy"), "رابط كلمة مرور"))));
+          try { const r = await api("/api/admin/users/" + u.id + "/reset-link", { method: "POST", body: {} }); try { await navigator.clipboard.writeText(r.link); toast("نُسخ رابط الاستعادة (صالح 30 دقيقة)"); } catch (_) { prompt2(r.link); } } catch (e) { toast(e.message); } } }, icon("i-copy"), "رابط كلمة مرور"),
+        self || u.role === "admin" ? null : h("button", { class: "btn sm ghost danger", type: "button", title: "حذف المشترك نهائياً مع مشاريعه وتطبيقاته المنشورة", onclick: async (ev) => {
+          const b = ev.currentTarget;
+          if (b.dataset.sure !== "1") { b.dataset.sure = "1"; b.lastChild.textContent = "اضغط مرة أخرى: حذف نهائي"; setTimeout(() => { b.dataset.sure = ""; b.lastChild.textContent = "حذف المشترك"; }, 4000); return; }
+          b.disabled = true;
+          try { const r = await api("/api/admin/users/" + u.id, { method: "DELETE" }); toast("حُذف " + (u.name || u.email) + " مع " + r.deleted.projects.toLocaleString("ar") + " مشروع"); loadMembers(); } catch (e) { toast(e.message); b.disabled = false; } } }, icon("i-trash"), "حذف المشترك"))));
   });
   box.replaceChildren(
     h("div", { class: "meters", style: "margin-bottom:18px" },
@@ -1272,10 +1332,23 @@ async function loadSettings() {
 // ---------- start ----------
 setMode();
 (async () => {
-  let server = false;
-  try { const r = await fetch("/api/health", { signal: AbortSignal.timeout(2500) }); const j = r.ok ? await r.json() : null; server = !!(j && j.service === "bannaa"); } catch (e) { server = false; }
-  if (server) { MODE = "server"; loadEngines(); await loadMe(); if (RESET) showAuthForm("reset"); }
-  else { MODE = "local"; await initLocal(); }
+  // Local mode exists only inside Claude (window.claude). On the platform's own site the page never falls back to
+  // device storage, even when the server is slow to answer (Render can take a while to wake): it waits and retries,
+  // because device storage may hold another person's projects on a shared browser.
+  const inClaude = !!(window.claude && window.claude.use);
+  const ping = async (ms) => { try { const r = await fetch("/api/health", { signal: AbortSignal.timeout(ms), cache: "no-store" }); const j = r.ok ? await r.json() : null; return !!(j && j.service === "bannaa"); } catch (e) { return false; } };
+  let server = await ping(inClaude ? 2500 : 15000);
+  if (!server && !inClaude) {
+    toast("جارٍ الاتصال بخادم المنصة…");
+    for (let i = 0; i < 20 && !server; i++) { await new Promise((r) => setTimeout(r, 3000)); server = await ping(15000); }
+  }
+  if (server) {
+    MODE = "server";
+    // projects never live in this browser on the platform's site; remove copies older pages may have left behind
+    try { localStorage.removeItem(LKEY); localStorage.removeItem("bannaa.v2"); } catch (e) { /* storage blocked */ }
+    loadEngines(); await loadMe(); if (RESET) showAuthForm("reset");
+  } else if (inClaude) { MODE = "local"; await initLocal(); }
+  else { toast("تعذّر الاتصال بخادم المنصة. أعد تحميل الصفحة بعد قليل."); return; }
   route();
 })();
 </script>

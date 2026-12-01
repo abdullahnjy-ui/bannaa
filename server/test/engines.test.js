@@ -310,17 +310,23 @@ test('timeout_s is an idle limit (a long answer that keeps streaming is not cut)
   } finally { srv.close(); }
 });
 
-test('pages: / is the studio, /editor is the full editor, password-reset links still open the editor; security headers on every page', async () => {
+test('pages: / is the studio with «مشاريعي», /editor is the administrator\'s editor (others redirected), old /editor reset links still work; security headers on every page', async () => {
   const s = await setup();
   try {
     const get = async (p) => { const r = await fetch(s.base + p); return { status: r.status, body: await r.text(), h: r.headers }; };
     const root = await get('/');
     assert.equal(root.status, 200); assert.match(root.body, /منصة البناء الذكية/); assert.match(root.body, /ابنِ التطبيق وانشره/); assert.match(root.body, /لوحة التحكم/);
     assert.equal(root.h.get('x-content-type-options'), 'nosniff'); assert.equal(root.h.get('referrer-policy'), 'same-origin');
-    const ed = await get('/editor');
-    assert.equal(ed.status, 200); assert.match(ed.body, /id="hq"/, 'the editor page');
+    assert.match(root.body, /href="#projects"[^>]*>.*مشاريعي/s, 'subscribers get «مشاريعي»');
+    const raw = (p, cookie) => fetch(s.base + p, { redirect: 'manual', headers: cookie ? { cookie } : {} });
+    let r = await raw('/editor'); assert.equal(r.status, 302); assert.equal(r.headers.get('location'), '/');
+    r = await raw('/index.html'); assert.equal(r.status, 302);
+    const sub = new Client(s.base); await sub.signup('ed@x.test', 'Edit12345678', 'E');
+    r = await raw('/editor', sub.cookie); assert.equal(r.status, 302); assert.equal(r.headers.get('location'), '/#projects', 'subscriber -> my projects');
+    const adm = new Client(s.base); await adm.post('/api/auth/login', ADMIN);
+    const ed = await fetch(s.base + '/editor', { headers: { cookie: adm.cookie } }); assert.equal(ed.status, 200); assert.match(await ed.text(), /id="hq"/, 'the administrator gets the editor');
     assert.match((await get('/?reset=abc')).body, /id="resetForm"/, 'reset links open the home page with the new-password form');
-    assert.match((await get('/editor?reset=abc')).body, /id="hq"/, 'older /editor reset links still work');
+    r = await raw('/editor?reset=abc'); assert.equal(r.headers.get('location'), '/?reset=abc', 'older /editor reset links land on the home page form');
     for (const p of ['/api/health', '/nope', '/apps/zz']) assert.equal((await fetch(s.base + p)).headers.get('x-content-type-options'), 'nosniff', p);
   } finally { await s.close(); }
 });

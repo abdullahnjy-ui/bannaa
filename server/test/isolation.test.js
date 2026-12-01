@@ -157,3 +157,36 @@ test('build memory: a subscriber\'s templates are never offered to another subsc
     assert.ok(!mem.search('clinic', { ownerId: 'ubbbbbbbbbbbbbbbb' }).some((x) => x.content === '<p>A-ONLY</p>'));
   } finally { await s.close(); }
 });
+
+test('admin deletes a subscriber: account, sign-in, projects, subscriptions gone; invoices kept; admins and self protected; subscribers cannot delete', async () => {
+  const s = await setup();
+  try {
+    const a = await s.admin();
+    const plan = (await a.post('/api/admin/plans', { name: 'الأساسية', price: 19 })).data;
+    const X = s.client(); const ux = await X.signup('gone@x.test', 'Gone12345678', 'X');
+    const Y = s.client(); const uy = await Y.signup('stay@x.test', 'Stay12345678', 'Y');
+    await X.post('/api/projects/import', { id: 'xp', name: 'X project', html: '<p>x</p>' });
+    await Y.post('/api/projects/import', { id: 'yp', name: 'Y project', html: '<p>y</p>' });
+    const sub = (await X.post('/api/subscriptions', { planId: plan.id })).data; await a.post(`/api/admin/subscriptions/${sub.id}/approve`);
+    // a subscriber cannot delete anyone
+    assert.equal((await Y.req('DELETE', `/api/admin/users/${ux.id}`)).status, 403);
+    // the administrator deletes X
+    const r = await a.req('DELETE', `/api/admin/users/${ux.id}`);
+    assert.equal(r.status, 200); assert.equal(r.data.deleted.projects, 1);
+    assert.equal((await X.get('/api/me')).status, 401, 'signed out everywhere');
+    assert.equal((await X.post('/api/auth/login', { email: 'gone@x.test', password: 'Gone12345678' })).status, 401);
+    const db = s.app.auth.db;
+    for (const t of ['users', 'subscriptions', 'sessions']) assert.equal(db.prepare(`SELECT COUNT(*) n FROM ${t} WHERE ${t === 'users' ? 'id' : 'user_id'}=?`).get(ux.id).n, 0, t);
+    assert.equal(db.prepare('SELECT COUNT(*) n FROM invoices WHERE user_id=?').get(ux.id).n, 1, 'invoice kept as a financial record');
+    assert.equal(s.app.store.listProjects(ux.id, { includeArchived: true }).length, 0);
+    assert.ok(!(await a.get('/api/admin/members')).data.members.some((m) => m.id === ux.id));
+    // Y untouched
+    assert.equal((await Y.get('/api/projects')).data.length, 1);
+    // protections
+    const me = (await a.get('/api/me')).data.user;
+    assert.equal((await a.req('DELETE', `/api/admin/users/${me.id}`)).status, 409);
+    await a.put(`/api/admin/users/${uy.id}`, { role: 'admin' });
+    assert.equal((await a.req('DELETE', `/api/admin/users/${uy.id}`)).data.code, 'is_admin');
+    assert.equal(s.app.auth.security(50, 'user_deleted').length, 1);
+  } finally { await s.close(); }
+});

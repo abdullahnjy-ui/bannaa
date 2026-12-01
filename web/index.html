@@ -533,8 +533,16 @@ let serverMode=false;
 let ME=null,SP=[];const VH={};/* signed-in user, server project list, version html cache */
 if(/^https?:$/.test(location.protocol)){
   // Hide the home screen until we know whether a Bannaa server (with accounts) is serving this page.
-  $("#work").hidden=true;const plain=()=>{if(!serverMode)showHome()};
-  try{fetch("/api/health",{signal:AbortSignal.timeout(2500)}).then(r=>r.ok?r.json():null).then(j=>{if(j&&j.service==="bannaa"){serverMode=true;bootServer();loadEngines()}else plain()}).catch(plain)}catch(e){plain()}}
+  $("#work").hidden=true;$("#home").hidden=true;
+  /* Device-stored projects are shown only inside Claude. On the platform's own site the editor never falls back to
+     them (a shared browser may hold another person's projects), even if the server is slow to wake: it retries. */
+  const inClaude=!!(window.claude&&window.claude.use);
+  if(!inClaude){D.projects=[];save();try{localStorage.removeItem("benaa.studio.v1")}catch(e){}}
+  const plain=()=>{if(!serverMode&&inClaude)showHome()};
+  const ping=ms=>fetch("/api/health",{signal:AbortSignal.timeout(ms),cache:"no-store"}).then(r=>r.ok?r.json():null).then(j=>!!(j&&j.service==="bannaa")).catch(()=>false);
+  (async()=>{let ok=await ping(inClaude?2500:15000);
+    for(let i=0;!ok&&!inClaude&&i<20;i++){const h=$("#hs");if(h)h.textContent="جارٍ الاتصال بخادم المنصة…";await new Promise(r=>setTimeout(r,3000));ok=await ping(15000)}
+    if(ok){serverMode=true;bootServer();loadEngines()}else plain()})()}
 let downloads=null;cu("downloads").then(d=>{downloads=d;$("#dl").hidden=!d}).catch(()=>{});
 const ago=ts=>{const m=Math.round((Date.now()-ts)/60000);return m<1?t("now"):m<60?t("min")(m):m<1440?t("hr")(Math.round(m/60)):new Date(ts).toLocaleDateString(D.lang=="ar"?"ar-SA":"en-GB")};
 const svg=d=>'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="'+d+'"/></svg>';
@@ -753,7 +761,7 @@ function alertMsg(m){const e=$("#hs");if(e)e.textContent=m}
 /* Tenant isolation: projects kept in this browser are never offered to, or copied into, a signed-in account.
    A browser can be shared by several people (or by the administrator and a subscriber), so device storage
    is not proof of ownership. Each account sees only what the server holds for it. */
-function checkImport(){$("#importB").hidden=true}
+function checkImport(){$("#importB").hidden=true;try{D.projects=[];save()}catch(e){}}
 /* ---------- Bannaa Cloud: publish & manage ---------- */
 let CL=null;
 async function cloudState(){CL=await api("/api/cloud");paintLive();return CL}
