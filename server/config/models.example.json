@@ -1,0 +1,28 @@
+{
+  "models": [
+    {
+      "id": "claude",
+      "label": "Claude (external)",
+      "type": "external",
+      "kind": "anthropic",
+      "model": "claude-sonnet-5-5",
+      "apiKeyEnv": "ANTHROPIC_API_KEY",
+      "maxTokens": 32000,
+      "license": "Commercial API"
+    },
+    {
+      "id": "qwen-coder",
+      "label": "Qwen3-Coder-Next FP8 (internal, vLLM)",
+      "type": "internal",
+      "kind": "openai",
+      "baseUrl": "http://vllm:8000/v1",
+      "model": "Qwen/Qwen3-Coder-Next-FP8",
+      "maxTokens": 16000,
+      "license": "Apache-2.0",
+      "apiKeyEnv": "VLLM_API_KEY",
+      "gpuAgentUrl": "http://gpu-agent:9400",
+      "gpuAgentTokenEnv": "GPU_AGENT_TOKEN",
+      "timeoutMs": 1800000
+    }
+  ]
+}

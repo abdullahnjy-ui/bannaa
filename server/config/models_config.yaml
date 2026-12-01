@@ -1,0 +1,73 @@
+version: 1
+
+defaults:
+  timeout_s: 180
+  max_retries: 2
+  backoff_base_s: 1.5
+  temperature: 0.2
+
+models:
+  benaa_auto:
+    litellm_model: anthropic/claude-sonnet-4-5
+    # --- Bannaa additions (shown to users; the model above never is) ---
+    name: "⚡ بناء الآلي"
+    nameEn: "Benaa Auto"
+    role: "توجيه ذكي حسب حجم الطلب"
+    instructions: "تحليل حجم الطلب واختيار أسرع هيكلية برمجية نظيفة."
+    route:
+      simple: benaa_flash
+      standard: benaa_core_1
+      heavy: benaa_pro_x
+  benaa_core_1:
+    litellm_model: anthropic/claude-sonnet-4-5
+    name: "🧠 بناء الأساس 1"
+    nameEn: "Benaa Core-1"
+    role: "المهندس المعماري: تخطيط قواعد البيانات وهيكلة الملفات وكتابة متطلبات المنتج (PRD)"
+    instructions: "ابدأ بتخطيط هيكل البيانات وتنظيم الملفات ومتطلبات المنتج، ثم اكتب كوداً منظماً قابلاً للتوسع."
+  benaa_pro_x:
+    litellm_model: anthropic/claude-opus-4-5
+    name: "👑 بناء برو الفائق"
+    nameEn: "Benaa Pro-X"
+    role: "الأنظمة المعقدة ولوحات التحكم والإصلاحات العميقة"
+    instructions: "تعامل مع الطلب كنظام متكامل: حالات الحواف، التحقق من المدخلات، لوحات تحكم دقيقة، وإصلاح جذري للأخطاء."
+  benaa_flash:
+    litellm_model: anthropic/claude-haiku-4-5
+    name: "💎 بناء السريع"
+    nameEn: "Benaa Flash"
+    role: "واجهات سريعة ونماذج أولية"
+    instructions: "أنتج واجهة خفيفة وسريعة بأقل كود ممكن مع الحفاظ على تصميم نظيف."
+
+roles:
+  architect:
+    primary: benaa_core_1
+    fallbacks: [benaa_auto]
+    max_tokens: 16000
+    temperature: 0.2
+    max_cost_usd_per_call: 2.0
+  developer:
+    primary: benaa_pro_x
+    fallbacks: [benaa_auto, benaa_flash]
+    max_tokens: 32000
+    temperature: 0.2
+    max_cost_usd_per_call: 3.0
+
+# --- Bannaa additions ---
+default: benaa_auto
+
+# Used only after the model above fails as retired/unknown (Anthropic answers 404 not_found_error),
+# or is down: the build continues on the successor instead of stopping.
+# Anthropic: claude-sonnet-4-5 retires 2026-11-30 (successor claude-sonnet-5-5);
+# claude-opus-4-5 retires 2027-01-22 (successor claude-opus-5-5); claude-haiku-4-5 is active.
+replacements:
+  anthropic/claude-sonnet-4-5: anthropic/claude-sonnet-5-5
+  anthropic/claude-opus-4-5: anthropic/claude-opus-5-5
+  anthropic/claude-haiku-4-5: anthropic/claude-haiku-5-5
+
+# USD per million tokens (Anthropic price list, 30 Nov 2026), for max_cost_usd_per_call and usage reports.
+pricing:
+  anthropic/claude-opus-4-5: { input: 5, output: 25 }
+  anthropic/claude-sonnet-4-5: { input: 3, output: 15 }
+  anthropic/claude-haiku-4-5: { input: 1, output: 5 }
+  anthropic/claude-opus-5-5: { input: 4, output: 20 }
+  anthropic/claude-sonnet-5-5: { input: 2, output: 10 }
+  anthropic/claude-haiku-5-5: { input: 0.1, output: 0.5, over_100k: { input: 0.5, output: 2.5 } }

@@ -1,0 +1,636 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AI Control Center · بنّاء</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600&family=Readex+Pro:wght@500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0d1015);--soft:light-dark(#f4f5f7,#151920);--card:light-dark(#fff,#1a1f27);--ink:light-dark(#0f1217,#eef0f3);--mute:light-dark(#5b6370,#9aa2ad);--line:light-dark(#e2e5e9,#262c35);--acc:light-dark(#2b50ff,#6b84ff);--tint:light-dark(#eef1ff,#1c2445);--ok:light-dark(#127a48,#4cc38a);--warn:light-dark(#b25e00,#f0a040);--bad:light-dark(#d92d20,#ff7a6e);--r:12px}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--soft);color:var(--ink);font:15px/1.55 "IBM Plex Sans Arabic",system-ui,sans-serif}
+h1,h2{font-family:"Readex Pro","IBM Plex Sans Arabic",sans-serif;margin:0}
+h1{font-size:22px;font-weight:700}h2{font-size:17px;font-weight:600;margin-bottom:12px}
+button,input,select{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+[hidden]{display:none!important}
+header{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:12px max(2.5vw,14px);background:var(--bg);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:3}
+.sp{flex:1}
+.btn{min-height:38px;padding:0 14px;border-radius:9px;border:1px solid var(--line);background:var(--card);font-size:14px;font-weight:500;cursor:pointer;white-space:nowrap;display:inline-flex;align-items:center;gap:6px;text-decoration:none;color:var(--ink)}
+.btn:hover{border-color:var(--mute)}.btn.pri{background:var(--acc);border-color:var(--acc);color:#fff}.btn.danger{color:var(--bad)}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+input,select{min-height:38px;border-radius:9px;border:1px solid var(--line);background:var(--card);padding:0 10px;font-size:14px}
+main{max-width:1240px;margin:auto;padding:20px max(2.5vw,14px) 40px;display:grid;gap:18px}
+.panel{background:var(--bg);border:1px solid var(--line);border-radius:var(--r);padding:18px}
+.hero{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px}
+.kpi small{overflow-wrap:anywhere}
+.kpi .dot{width:9px;height:9px;border-radius:50%}
+.kpi{background:var(--bg);border:1px solid var(--line);border-radius:var(--r);padding:14px 16px}
+.kpi small{color:var(--mute);display:block}.kpi b{font:600 22px/1.3 "Readex Pro",sans-serif;display:block;overflow-wrap:anywhere}
+.kpi.active{border-color:var(--acc);box-shadow:0 0 0 3px var(--tint)}
+.models{display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:14px}
+.model{border:1px solid var(--line);border-radius:var(--r);padding:16px;background:var(--card);display:flex;flex-direction:column;gap:10px}
+.mh{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.mh b{font-size:16px}
+.tag{font-size:12px;padding:2px 8px;border-radius:999px;background:var(--soft);color:var(--mute);border:1px solid var(--line)}
+.tag.int{background:var(--tint);color:var(--acc);border-color:transparent}
+.dot{width:10px;height:10px;border-radius:50%;flex:none}
+.s-up{background:var(--ok)}.s-down{background:var(--bad)}.s-cooling{background:var(--warn)}.s-unknown,.s-disabled{background:var(--mute)}
+.st{font-size:14px}.st em{font-style:normal;color:var(--mute)}
+.msg{font-size:13px;color:var(--bad);background:light-dark(#fef3f2,#2e1715);border-radius:8px;padding:8px 10px;overflow-wrap:anywhere;direction:ltr;text-align:left}
+.grid4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.grid4 div{background:var(--soft);border-radius:8px;padding:8px}.grid4 small{color:var(--mute);display:block;font-size:12px}.grid4 b{font-weight:600}
+.acts{display:flex;gap:6px;flex-wrap:wrap}
+.cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:18px}
+.form{display:grid;gap:10px}
+.form label{display:grid;gap:4px;font-size:13px;color:var(--mute)}
+.order{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.order li{display:flex;align-items:center;gap:8px;background:var(--soft);border-radius:8px;padding:6px 10px}
+.order li span{flex:1}
+.bar{height:8px;border-radius:4px;background:var(--soft);overflow:hidden}.bar i{display:block;height:100%;background:var(--acc)}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th,td{text-align:start;padding:8px 6px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--mute);font-weight:500}
+td.ltr{direction:ltr;text-align:left;overflow-wrap:anywhere}
+.scroll{overflow-x:auto}
+.note{color:var(--mute);font-size:13px;margin:6px 0 0}
+#login{max-width:420px;margin:60px auto}
+nav.tabs{display:flex;gap:4px;overflow-x:auto;padding:8px max(2.5vw,14px);background:var(--bg);border-bottom:1px solid var(--line);position:sticky;top:63px;z-index:2}
+nav.tabs button{min-height:38px;padding:0 14px;border:0;border-radius:8px;background:transparent;color:var(--mute);font-weight:500;white-space:nowrap;cursor:pointer}
+nav.tabs button[aria-selected=true]{background:var(--tint);color:var(--acc)}
+.toolbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px}
+.toolbar input{flex:1 1 220px}
+.pill{font-size:12px;padding:2px 8px;border-radius:999px;border:1px solid var(--line);white-space:nowrap}
+.pill.ok{color:var(--ok);border-color:currentColor}.pill.bad{color:var(--bad);border-color:currentColor}.pill.adm{color:var(--acc);border-color:currentColor}
+.edit{background:var(--soft);border-radius:10px;padding:12px;display:grid;gap:10px}
+.edit .g{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}
+.edit label{display:grid;gap:3px;font-size:12px;color:var(--mute)}
+.chk{display:flex!important;align-items:center;gap:6px;font-size:14px!important;color:var(--ink)!important}
+.link{direction:ltr;text-align:left;font-size:12px;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px;overflow-wrap:anywhere}
+dialog.view{width:min(1100px,96vw);height:86vh;border:0;border-radius:14px;padding:0;background:var(--bg)}
+dialog.view iframe{width:100%;height:calc(86vh - 52px);border:0;background:#fff}
+dialog.view header{position:static}
+.toast{position:fixed;bottom:18px;inset-inline-start:18px;background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:10px;font-size:14px;z-index:9;max-width:90vw}
+@media(max-width:860px){.cols{grid-template-columns:minmax(0,1fr)}.grid4{grid-template-columns:repeat(2,minmax(0,1fr))}.models{grid-template-columns:minmax(0,1fr)}}
+</style>
+</head>
+<body>
+<header>
+  <h1>AI Control Center</h1>
+  <span class="tag" id="srv"></span>
+  <div class="sp"></div>
+  <a class="btn" href="/editor" data-i="back"></a>
+  <button class="btn" id="refresh" type="button" data-i="refresh"></button>
+  <button class="btn" id="langB" type="button"></button>
+</header>
+
+<div class="panel" id="login" hidden>
+  <h2 data-i="loginH"></h2>
+  <p class="note" data-i="loginP"></p>
+  <form id="lfe" class="form"><input id="lem" type="email" autocomplete="email" required dir="ltr" data-ph="email"><input id="lpw" type="password" autocomplete="current-password" required dir="ltr" data-ph="password"><button class="btn pri" data-i="enter"></button></form>
+  <p class="note" id="lerr" style="color:var(--bad)"></p>
+  <details style="margin-top:10px"><summary class="note" data-i="useToken"></summary>
+  <form id="lf" class="form" style="margin-top:8px"><input id="tok" type="password" autocomplete="off" aria-label="ADMIN_TOKEN" placeholder="ADMIN_TOKEN" dir="ltr"><button class="btn" data-i="enter"></button></form></details>
+</div>
+
+<nav class="tabs" id="tabs" hidden role="tablist">
+  <button type="button" data-t="models" data-i="tModels"></button><button type="button" data-t="intel">Bannaa AI Intelligence</button><button type="button" data-t="local" data-i="tLocal"></button><button type="button" data-t="cloud">Bannaa Cloud</button><button type="button" data-t="users" data-i="tUsers"></button><button type="button" data-t="projects" data-i="tProjects"></button><button type="button" data-t="usage" data-i="tUsage"></button><button type="button" data-t="security" data-i="tSecurity"></button><button type="button" data-t="platform" data-i="tPlatform"></button>
+</nav>
+<main id="app" hidden>
+ <div data-tab="models" style="display:grid;gap:18px">
+  <section class="hero" id="kpis"></section>
+  <section class="panel"><h2 data-i="modelsH"></h2><div class="models" id="models"></div>
+    <p class="note" data-i="creditNote"></p></section>
+  <section class="cols">
+    <div class="panel"><h2 data-i="routingH"></h2>
+      <form class="form" id="sf">
+        <label><span data-i="defaultM"></span><select id="sDef"></select></label>
+        <div><span style="font-size:13px;color:var(--mute)" data-i="fallback"></span><ul class="order" id="sOrder"></ul></div>
+        <label><span data-i="resumeP"></span><select id="sRes"><option value="auto" data-i="resAuto"></option><option value="manual" data-i="resManual"></option></select></label>
+        <div class="row" style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+          <label><span data-i="cool"></span><input id="sCool" type="number" min="0" step="1"></label>
+          <label><span data-i="bCool"></span><input id="sBCool" type="number" min="0" step="1"></label>
+        </div>
+        <button class="btn pri" data-i="save"></button>
+      </form>
+    </div>
+    <div class="panel"><h2 data-i="sysH"></h2><div id="sys"></div></div>
+  </section>
+  <section class="cols">
+    <div class="panel"><h2 data-i="addH"></h2>
+      <form class="form" id="af">
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+          <label>id<input name="id" required pattern="[A-Za-z0-9_-]{1,40}" placeholder="qwen-small"></label>
+          <label><span data-i="label"></span><input name="label" placeholder="Qwen 30B"></label>
+          <label><span data-i="type"></span><select name="type"><option value="internal" data-i="internal"></option><option value="external" data-i="external"></option></select></label>
+          <label><span data-i="kind"></span><select name="kind"><option value="openai">OpenAI-compatible (vLLM / Ollama)</option><option value="anthropic">Anthropic</option></select></label>
+        </div>
+        <label>Base URL<input name="baseUrl" placeholder="http://vllm:8000/v1" dir="ltr"></label>
+        <label><span data-i="modelName"></span><input name="model" placeholder="Qwen/Qwen3-Coder-30B-A3B-Instruct" dir="ltr"></label>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+          <label><span data-i="keyEnv"></span><input name="apiKeyEnv" placeholder="OPTIONAL_KEY_ENV" dir="ltr"></label>
+          <label><span data-i="license"></span><input name="license" placeholder="Apache-2.0" dir="ltr"></label>
+        </div>
+        <label><span data-i="variantL"></span><input name="variant" placeholder="qwen2.5-coder-14b-q4" dir="ltr"></label>
+        <button class="btn pri" data-i="add"></button>
+        <p class="note" data-i="addNote"></p>
+      </form>
+    </div>
+    <div class="panel"><h2 data-i="switchH"></h2><div class="scroll"><table id="swT"></table></div></div>
+  </section>
+  <section class="cols">
+    <div class="panel"><h2 data-i="jobsH"></h2><div class="scroll"><table id="jobT"></table></div></div>
+    <div class="panel"><h2 data-i="errH"></h2><div class="scroll"><table id="errT"></table></div></div>
+  </section>
+ </div>
+ <div data-tab="intel" hidden style="display:grid;gap:18px">
+  <section class="hero" id="iKpi"></section>
+  <p class="note" id="iTruth" style="margin:0"></p>
+  <section class="cols">
+   <div class="panel"><h2 id="iRolesH"></h2><div class="scroll"><table id="iRolesT"></table></div></div>
+   <div class="panel"><h2 id="iSetH"></h2><form class="form" id="iSetF"></form></div>
+  </section>
+  <div class="panel"><div class="toolbar"><h2 style="margin:0;flex:1" id="iLibH"></h2><button class="btn" type="button" id="iUpd"></button></div><p class="note" id="iLibNote"></p><div class="scroll"><table id="iLibT"></table></div></div>
+  <div class="panel"><h2 id="iRunsH"></h2><div class="scroll"><table id="iRunsT"></table></div></div>
+  <section class="cols">
+   <div class="panel"><h2 id="iPerfH"></h2><div class="scroll"><table id="iPerfT"></table></div></div>
+   <div class="panel"><h2 id="iMemH"></h2><form class="toolbar" id="iMemF" style="padding:0"><input id="iMemQ" style="flex:1"><select id="iMemK"></select><button class="btn" id="iMemGo"></button></form><div class="scroll" style="max-height:420px"><table id="iMemT"></table></div></div>
+  </section>
+  <div class="panel"><div class="toolbar"><h2 style="margin:0;flex:1" id="iSdH"></h2><button class="btn pri" type="button" id="iSdAn"></button></div><p class="note" id="iSdNote"></p><div id="iSdFind"></div>
+   <form class="form" id="iSdGen" style="grid-template-columns:2fr 1fr auto;display:grid;gap:8px;align-items:end"><label><span id="iGoalL"></span><input id="iGoal" required></label><label><span id="iFileL"></span><input id="iFile" dir="ltr" value="server/src/promptRules.json" required></label><button class="btn" id="iGenB"></button></form>
+   <h3 id="iPropH"></h3><div class="scroll"><table id="iPropT"></table></div><div id="iDiff"></div>
+   <h3 id="iRelH"></h3><div class="scroll"><table id="iRelT"></table></div></div>
+  <section class="cols">
+   <div class="panel"><h2 id="iErrH"></h2><div class="scroll" style="max-height:360px"><table id="iErrT"></table></div></div>
+   <div class="panel"><h2 id="iActH"></h2><div class="scroll" style="max-height:360px"><table id="iActT"></table></div></div>
+  </section>
+ </div>
+ <div data-tab="local" hidden style="display:grid;gap:18px">
+  <section class="cols">
+   <div class="panel"><div class="toolbar"><h2 style="margin:0;flex:1" data-i="hwH"></h2><button class="btn" type="button" id="hwScan" data-i="rescan"></button></div><div id="hwBox"></div></div>
+   <div class="panel"><h2 data-i="recH"></h2><div id="recBox"></div>
+    <h2 style="margin-top:18px" data-i="costH"></h2>
+    <form class="form" id="lsf">
+     <label class="chk"><input type="checkbox" id="lsAuto"><span data-i="lsAuto"></span></label>
+     <label class="chk"><input type="checkbox" id="lsRoute"><span data-i="lsRoute"></span></label>
+     <label class="chk"><input type="checkbox" id="lsSingle"><span data-i="lsSingle"></span></label>
+     <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><label><span data-i="lsIdle"></span><input id="lsIdleV" type="number" min="1"></label><label><span data-i="lsCtx"></span><input id="lsCtxV" type="number" min="2048" step="1024"></label></div>
+     <button class="btn pri" data-i="save"></button></form></div>
+  </section>
+  <div class="panel"><h2 data-i="libH"></h2><p class="note" data-i="libNote"></p><div class="scroll"><table id="libT"></table></div></div>
+ </div>
+ <div data-tab="cloud" hidden style="display:grid;gap:18px">
+  <section class="hero" id="cKpi"></section>
+  <section class="cols">
+   <div class="panel"><h2 data-i="cSrv"></h2><div id="cSys"></div></div>
+   <div class="panel"><div class="toolbar"><h2 style="margin:0;flex:1" data-i="cBk"></h2><button class="btn pri" type="button" id="cBkGo" data-i="cBkNow"></button></div><div class="scroll"><table id="cBkT"></table></div><p class="note" data-i="cBkNote"></p></div>
+  </section>
+  <div class="panel"><h2 data-i="cSites"></h2><div class="scroll"><table id="cSiteT"></table></div></div>
+  <div class="panel"><h2 data-i="cStore"></h2><div class="scroll"><table id="cUserT"></table></div></div>
+  <div class="panel"><h2 id="cPubH">Bannaa Publish</h2><p class="note" id="cPubN"></p><div class="scroll" style="max-height:420px"><table id="cPubT"></table></div></div>
+ </div>
+ <div data-tab="users" hidden class="panel"><h2 data-i="tUsers"></h2>
+  <div class="toolbar"><input id="uq" type="search" data-ph="searchUsers"><span class="note" id="ucount"></span></div>
+  <div class="scroll"><table id="uT"></table></div></div>
+ <div data-tab="projects" hidden style="display:grid;gap:18px">
+  <div class="panel"><h2 data-i="allProjects"></h2><div class="toolbar"><input id="pq" type="search" data-ph="searchProjects"></div><div class="scroll"><table id="pT"></table></div></div>
+  <div class="panel"><h2 data-i="allJobs"></h2><div class="scroll"><table id="ajT"></table></div></div></div>
+ <div data-tab="usage" hidden style="display:grid;gap:18px">
+  <div class="panel"><h2 data-i="useUsers"></h2><div class="scroll"><table id="uuT"></table></div></div>
+  <div class="panel"><h2 data-i="useModels"></h2><div class="scroll"><table id="umT"></table></div></div></div>
+ <div data-tab="security" hidden class="panel"><h2 data-i="tSecurity"></h2>
+  <div class="toolbar"><select id="sev"></select><button class="btn" type="button" id="sref" data-i="refresh"></button></div>
+  <div class="scroll"><table id="secT"></table></div></div>
+ <div data-tab="platform" hidden class="panel"><h2 data-i="tPlatform"></h2>
+  <form class="form" id="pf" style="max-width:640px">
+   <label><span data-i="regLbl"></span><select id="preg"><option value="open" data-i="regOpen"></option><option value="closed" data-i="regClosed"></option></select></label>
+   <label><span data-i="maxConc"></span><input id="pmax" type="number" min="1" max="100"></label>
+   <h2 style="margin-top:8px" data-i="defLimits"></h2>
+   <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+    <label><span data-i="lHour"></span><input id="plh" type="number" min="0"></label><label><span data-i="lDay"></span><input id="pld" type="number" min="0"></label>
+    <label><span data-i="lTokens"></span><input id="plt" type="number" min="0"></label><label><span data-i="lConc"></span><input id="plc" type="number" min="0"></label></div>
+   <button class="btn pri" data-i="save"></button></form></div>
+</main>
+<dialog class="view" id="viewD"><header><b id="viewT"></b><div class="sp"></div><button class="btn" type="button" id="viewX" data-i="close"></button></header><iframe sandbox="allow-scripts" title="preview"></iframe></dialog>
+<div class="toast" id="toast" hidden></div>
+
+<script>
+{
+const $=s=>document.querySelector(s);
+const I={ar:{adminOnly:"هذه اللوحة للمديرين فقط. سجّل الدخول بحساب مدير.",canPub:"ينشر تطبيقات",lStore:"المساحة (MB)",lSites:"عدد التطبيقات المنشورة",lDomains:"عدد النطاقات الخاصة",cSrv:"الخوادم والموارد",cBk:"النسخ الاحتياطية الكاملة للمنصة",cBkNow:"نسخة احتياطية الآن",cBkNote:"تُنشأ تلقائياً كل 24 ساعة (BACKUP_EVERY_HOURS) ويُحتفظ بآخر 7. الاستعادة إلى مجلد جديد بالأمر: node src/restorePlatform.js",cSites:"التطبيقات المنشورة",cStore:"المساحة التخزينية لكل مستخدم",cTotSites:"تطبيقات منشورة",cTotRun:"تعمل الآن",cTotDom:"نطاقات خاصة مفعّلة",cTotStore:"إجمالي التخزين",cReq:"الطلبات",cAppHost:"خادم الاستضافة",cAppHostNA:"لم يُضبط APP_HOST_INTERNAL_URL أو تعذّر الوصول",suspend:"إيقاف إداري",resume:"رفع الإيقاف",unpubA:"إلغاء النشر",cQuota:"الحصة",cUsed:"المستخدم",cProj:"المشاريع",cSitesN:"المواقع",cBackupsN:"النسخ",cDisk:"القرص",variantL:"نموذج من المكتبة يخدمه هذا العنوان (اختياري، يحدد مستواه في توزيع المهام)",tLocal:"Internal AI Models",hwH:"عتاد هذا الخادم (فحص فعلي)",rescan:"إعادة الفحص",recH:"التوصية",costH:"الاقتصاد في التشغيل",lsAuto:"تشغيل النموذج عند الحاجة فقط (عند بدء عملية بناء)",lsRoute:"المهام البسيطة للنموذج الأصغر، والمعقدة للأكبر",lsSingle:"نموذج واحد فقط في الذاكرة",lsIdle:"إيقاف النموذج بعد خمول (دقائق)",lsCtx:"نافذة السياق (رموز)",libH:"مكتبة النماذج",libNote:"لا يُنزَّل أي نموذج تلقائياً. زر التنزيل يظهر فقط للنماذج التي يتسع لها هذا الجهاز وتتوفر لها أداة تشغيل واتصال.",
+ os:"النظام",cpuL:"المعالج",ramL:"الذاكرة",gpuL:"بطاقة الرسوميات",diskL:"القرص",rtL:"أدوات التشغيل",netL:"الاتصال",noGpuHw:"لا توجد بطاقة رسوميات",avail:"متاح",free:"حر",
+ colModel:"النموذج",colSize:"الحجم",colLic:"الرخصة",colNeed:"الذاكرة المطلوبة",colFit:"التوافق",colState:"الحالة",colSpeed:"السرعة",colQ:"الجودة",
+ st2:{installed:"مثبّت",downloadable:"قابل للتنزيل",blocked:"متوافق لكن متعذّر",incompatible:"غير متوافق",remote:"على خادم GPU"},modes:{gpu:"على GPU",apple:"على GPU (Apple)",hybrid:"GPU + معالج",cpu:"على المعالج"},speeds:{fast:"سريع",usable:"مقبول",slower:"أبطأ",slow:"بطيء","very slow":"بطيء جداً"},
+ dl:"تنزيل",dlConfirm:n=>"تأكيد تنزيل "+n+" GB",start:"تشغيل",stop:"إيقاف",qtest:"اختبار الجودة",setDef:"افتراضي",isDef:"افتراضي ✓",running:"يعمل الآن",downloading:"يُنزَّل",failedDl:"فشل التنزيل",
+ startWith:"ابدأ بـ",upgrade:"عند توفر الموارد",ifUnblocked:"أرخص نموذج يتسع له العتاد",noneFits:"لا يتسع أي نموذج في المكتبة لهذا الجهاز.",blockersH:"ما يمنع التشغيل الآن",gpuSrvNote:"لتشغيل نموذج على خادم GPU أو جهاز آخر: شغّل Ollama أو vLLM هناك وأضف عنوانه من تبويب «النماذج والنظام».",
+ testRes:(s,t)=>"الدرجة "+s+"/100"+(t?" · "+t+" tok/s":""),testing:"يختبر…",intModel:"النموذج الداخلي",gpuSrv:"خادم GPU",connected:"متصل",notConnected:"غير متصل",vram:"ذاكرة GPU",noGpuData:"لا توجد قراءات GPU",speed:"سرعة التوليد",ttft:"أول رمز بعد",noRuns:"لم يُشغَّل بعد",genTotal:"رموز مولّدة",noAgent:"لم يُربط وكيل GPU بهذا النموذج، فلا تتوفر قراءات خادم GPU (اضبط gpuAgentUrl).",canInt:"يستخدم النموذج الداخلي (خادم GPU)",noInt:"بدون خادم GPU",tModels:"النماذج والنظام",tUsers:"المستخدمون",tProjects:"المشاريع والعمليات",tUsage:"الاستهلاك",tSecurity:"سجل الأمان",tPlatform:"إعدادات المنصة",useToken:"الدخول برمز ADMIN_TOKEN بدلاً من الحساب",email:"البريد الإلكتروني",password:"كلمة المرور",close:"إغلاق",
+ searchUsers:"ابحث بالاسم أو البريد",searchProjects:"ابحث باسم المشروع أو البريد",uName:"المستخدم",uRole:"الدور",uStatus:"الحالة",uPerm:"الصلاحيات",uUse:"الاستهلاك هذا الشهر",uProj:"المشاريع",uLast:"آخر دخول",active2:"نشط",disabled2:"معطّل",adminR:"مدير",userR:"مستخدم",canBuild:"يبني تطبيقات",canExt:"يستخدم النماذج الخارجية",onlyInt:"داخلي فقط",noBuild:"ممنوع من البناء",edit:"تعديل",resetLink:"رابط استعادة",copy:"نسخ",copied:"نُسخ",limitsH:"حدود خاصة (اتركها فارغة للافتراضي)",lHour:"عمليات بناء في الساعة",lDay:"عمليات بناء في اليوم",lTokens:"كلمات ذكاء اصطناعي في الشهر",lConc:"عمليات متزامنة",builds:"عمليات",tok:"كلمات",ext:"خارجي",int:"داخلي",
+ allProjects:"كل المشاريع",allJobs:"كل عمليات البناء",owner:"المالك",versions:"الإصدارات",updated:"آخر تحديث",archived:"مؤرشف",view:"عرض",useUsers:"الاستهلاك حسب المستخدم (هذا الشهر)",useModels:"الاستهلاك حسب النموذج",total:"الإجمالي",model:"النموذج",
+ event:"الحدث",ip:"العنوان",detail:"التفاصيل",allEvents:"كل الأحداث",regLbl:"التسجيل الذاتي",regOpen:"مفتوح لأي شخص",regClosed:"مغلق (المدير ينشئ الحسابات)",maxConc:"أقصى عدد عمليات بناء متزامنة على المنصة",defLimits:"الحدود الافتراضية لكل حساب",selfNote:"لا يمكنك تعطيل حسابك أو إزالة صلاحية المدير عنه.",
+ ev:{login:"دخول",login_failed:"دخول فاشل",login_locked:"قفل مؤقت",login_disabled:"محاولة دخول لحساب معطّل",logout:"خروج",register:"تسجيل حساب",reset_requested:"طلب استعادة",password_reset:"استعادة كلمة المرور",reset_failed:"استعادة فاشلة",password_changed:"تغيير كلمة المرور",password_change_failed:"تغيير كلمة مرور فاشل",rate_limited:"تجاوز حد الطلبات",bot_blocked:"حظر طلب آلي",admin_denied:"رفض دخول للإدارة",forbidden_access:"محاولة وصول لعمل مستخدم آخر",user_updated:"تعديل مستخدم",reset_link_by_admin:"رابط استعادة من المدير",build_refused:"رفض عملية بناء",platform_updated:"تعديل إعدادات المنصة",routing_updated:"تعديل التوجيه",model_added:"إضافة نموذج",admin_bootstrap:"إنشاء المدير الأول",legacy_projects_migrated:"نقل مشاريع المرحلة الأولى",project_imported:"استيراد مشروع",project_archived:"أرشفة مشروع",admin_viewed_project:"المدير عرض مشروعاً",mail_failed:"فشل إرسال بريد"},back:"← المنصة",refresh:"تحديث",langB:"English",loginH:"دخول المسؤول",loginP:"أدخل قيمة ADMIN_TOKEN المضبوطة على الخادم.",enter:"دخول",modelsH:"النماذج",routingH:"التوجيه والتحويل التلقائي",defaultM:"النموذج الافتراضي",fallback:"ترتيب النماذج الاحتياطية",resumeP:"عند عودة النموذج الخارجي",resAuto:"العودة إليه تلقائياً بعد فترة الانتظار",resManual:"لا يعود إلا بقرار من المسؤول",cool:"انتظار بعد عطل مؤقت (دقائق)",bCool:"انتظار بعد نفاد الرصيد (دقائق)",save:"حفظ الإعدادات",sysH:"موارد الخادم",addH:"إضافة نموذج",label:"الاسم الظاهر",type:"النوع",internal:"داخلي",external:"خارجي",kind:"البروتوكول",modelName:"اسم النموذج على الخادم",keyEnv:"متغير بيئة المفتاح",license:"الرخصة",add:"إضافة واختبار الاتصال",addNote:"تحميل أوزان نموذج جديد يتم على خادم vLLM نفسه (انظر deploy/README). هنا تسجّل النموذج بعد تشغيله ليصبح ضمن التوجيه.",switchH:"سجل التحويلات",jobsH:"آخر عمليات البناء",errH:"سجل الأخطاء",
+ active:"النموذج النشط الآن",none:"لا يوجد",jobsDone:"عمليات ناجحة",jobsFail:"فاشلة أو متوقفة",intTasks:"مهام نفذها نموذج داخلي",extCost:"تكلفة خارجية هذا الشهر (تقديرية)",
+ st:{up:"يعمل",down:"متوقف",cooling:"في فترة انتظار",unknown:"لم يُفحص بعد",disabled:"معطّل"},rs:{billing:"نفاد الرصيد",auth:"مفتاح غير صالح",rate:"ضغط على الخدمة",server:"خطأ في الخادم",network:"تعذّر الاتصال",bad_request:"طلب مرفوض"},
+ def:"افتراضي",fb:"احتياطي",tasks:"مهام",fails:"إخفاقات",lat:"متوسط الاستجابة",cost:"تكلفة الشهر",until:"حتى",manualWait:"متوقف حتى يستأنفه المسؤول",check:"فحص",test:"اختبار",enable:"تفعيل",disable:"تعطيل",resume:"استئناف",makeDef:"اجعله افتراضياً",remove:"حذف",
+ testSpend:"اختبار نموذج خارجي يستهلك بضع كلمات من الرصيد. هل تتابع؟ اضغط «اختبار» مرة أخرى خلال 5 ثوانٍ للتأكيد.",testOk:(ms,r)=>"نجح الاختبار في "+ms+" ms: "+r,testFail:m=>"فشل الاختبار: "+m,saved:"حُفظ",
+ creditNote:"واجهات Anthropic لا تكشف الرصيد المتبقي. لذلك تعرض اللوحة تكلفة تقديرية تُحسب من عدد الكلمات وسعر pricePerMTok في الإعدادات، أما نفاد الرصيد فيُكتشف من رد الخدمة نفسه ويؤدي إلى التحويل فوراً.",
+ cpu:"المعالج",ram:"الذاكرة",gpu:"بطاقة الرسوميات",noGpu:"غير متاح: ",inf:"خادم النموذج (vLLM)",run:"قيد التنفيذ",wait:"في الانتظار",kv:"استخدام ذاكرة KV",unavail:"لا تتوفر قراءات: ",
+ when:"الوقت",from:"من",to:"إلى",why:"السبب",kept:"محفوظ",job:"العملية",status:"الحالة",models:"النماذج",project:"المشروع",kindH:"النوع",message:"الرسالة",js:{done:"تم",failed:"فشل",interrupted:"متوقف",running:"يعمل"},empty:"لا شيء بعد.",srvOk:"متصل",srvBad:"غير متصل"},
+en:{adminOnly:"This panel is for administrators only. Sign in with an admin account.",canPub:"Can publish apps",lStore:"Storage (MB)",lSites:"Published apps",lDomains:"Custom domains",cSrv:"Servers & resources",cBk:"Full platform backups",cBkNow:"Back up now",cBkNote:"Made automatically every 24 h (BACKUP_EVERY_HOURS); the last 7 are kept. Restore into a new folder with: node src/restorePlatform.js",cSites:"Published apps",cStore:"Storage per user",cTotSites:"Published apps",cTotRun:"Running now",cTotDom:"Active custom domains",cTotStore:"Total storage",cReq:"Requests",cAppHost:"App host",cAppHostNA:"APP_HOST_INTERNAL_URL not set or unreachable",suspend:"Suspend",resume:"Resume",unpubA:"Unpublish",cQuota:"Quota",cUsed:"Used",cProj:"Projects",cSitesN:"Sites",cBackupsN:"Backups",cDisk:"Disk",variantL:"Library model served at this address (optional; sets its tier for task routing)",tLocal:"Internal AI Models",hwH:"This server's hardware (live scan)",rescan:"Rescan",recH:"Recommendation",costH:"Cost saving",lsAuto:"Start a model only when needed (when a build starts)",lsRoute:"Simple tasks to the smallest model, complex ones to the largest",lsSingle:"Only one model in memory",lsIdle:"Unload a model after idle (minutes)",lsCtx:"Context window (tokens)",libH:"Model library",libNote:"Nothing is downloaded automatically. Download appears only for models this machine can run and that have a runtime and network access.",
+ os:"OS",cpuL:"CPU",ramL:"Memory",gpuL:"GPU",diskL:"Disk",rtL:"Runtimes",netL:"Network",noGpuHw:"No GPU",avail:"available",free:"free",
+ colModel:"Model",colSize:"Size",colLic:"License",colNeed:"Memory needed",colFit:"Fit",colState:"State",colSpeed:"Speed",colQ:"Quality",
+ st2:{installed:"Installed",downloadable:"Can download",blocked:"Fits, but blocked",incompatible:"Doesn't fit",remote:"On GPU server"},modes:{gpu:"on GPU",apple:"on GPU (Apple)",hybrid:"GPU + CPU",cpu:"on CPU"},speeds:{fast:"fast",usable:"usable",slower:"slower",slow:"slow","very slow":"very slow"},
+ dl:"Download",dlConfirm:n=>"Confirm "+n+" GB download",start:"Start",stop:"Stop",qtest:"Quality test",setDef:"Default",isDef:"Default ✓",running:"Running",downloading:"Downloading",failedDl:"Download failed",
+ startWith:"Start with",upgrade:"When resources allow",ifUnblocked:"Cheapest the hardware allows",noneFits:"No model in the library fits this machine.",blockersH:"What blocks it right now",gpuSrvNote:"To run a model on a GPU server or another machine: run Ollama or vLLM there and add its address in the Models & system tab.",
+ testRes:(s,t)=>"score "+s+"/100"+(t?" · "+t+" tok/s":""),testing:"Testing…",intModel:"Internal model",gpuSrv:"GPU server",connected:"Connected",notConnected:"Not connected",vram:"GPU memory",noGpuData:"No GPU readings",speed:"Generation speed",ttft:"first token after",noRuns:"Not run yet",genTotal:"tokens generated",noAgent:"No GPU agent is linked to this model, so there are no GPU-server readings (set gpuAgentUrl).",canInt:"Can use the internal model (GPU server)",noInt:"No GPU server",tModels:"Models & system",tUsers:"Users",tProjects:"Projects & builds",tUsage:"Usage",tSecurity:"Security log",tPlatform:"Platform settings",useToken:"Sign in with ADMIN_TOKEN instead",email:"Email",password:"Password",close:"Close",
+ searchUsers:"Search by name or email",searchProjects:"Search by project or email",uName:"User",uRole:"Role",uStatus:"Status",uPerm:"Permissions",uUse:"Usage this month",uProj:"Projects",uLast:"Last sign-in",active2:"Active",disabled2:"Disabled",adminR:"Admin",userR:"User",canBuild:"Can build apps",canExt:"Can use external models",onlyInt:"Internal only",noBuild:"Not allowed to build",edit:"Edit",resetLink:"Reset link",copy:"Copy",copied:"Copied",limitsH:"Custom limits (leave empty for defaults)",lHour:"Builds per hour",lDay:"Builds per day",lTokens:"AI tokens per month",lConc:"Concurrent builds",builds:"builds",tok:"tokens",ext:"external",int:"internal",
+ allProjects:"All projects",allJobs:"All builds",owner:"Owner",versions:"Versions",updated:"Updated",archived:"Archived",view:"View",useUsers:"Usage by user (this month)",useModels:"Usage by model",total:"Total",model:"Model",
+ event:"Event",ip:"IP",detail:"Details",allEvents:"All events",regLbl:"Self sign-up",regOpen:"Open to anyone",regClosed:"Closed (admins create accounts)",maxConc:"Maximum concurrent builds on the platform",defLimits:"Default limits per account",selfNote:"You can't disable your own account or remove your own admin role.",
+ ev:{login:"Sign-in",login_failed:"Failed sign-in",login_locked:"Temporary lock",login_disabled:"Sign-in to a disabled account",logout:"Sign-out",register:"Sign-up",reset_requested:"Reset requested",password_reset:"Password reset",reset_failed:"Failed reset",password_changed:"Password changed",password_change_failed:"Failed password change",rate_limited:"Rate limited",bot_blocked:"Bot blocked",admin_denied:"Admin access denied",forbidden_access:"Tried to reach another user's work",user_updated:"User changed",reset_link_by_admin:"Reset link by admin",build_refused:"Build refused",platform_updated:"Platform settings changed",routing_updated:"Routing changed",model_added:"Model added",admin_bootstrap:"First admin created",legacy_projects_migrated:"Phase-1 projects moved",project_imported:"Project imported",project_archived:"Project archived",admin_viewed_project:"Admin viewed a project",mail_failed:"Email failed"},back:"← Platform",refresh:"Refresh",langB:"العربية",loginH:"Admin sign-in",loginP:"Enter the ADMIN_TOKEN set on the server.",enter:"Sign in",modelsH:"Models",routingH:"Routing and automatic failover",defaultM:"Default model",fallback:"Fallback order",resumeP:"When the external model recovers",resAuto:"Go back to it automatically after the cooldown",resManual:"Only when an admin resumes it",cool:"Cooldown after a temporary failure (min)",bCool:"Cooldown after running out of credit (min)",save:"Save settings",sysH:"Server resources",addH:"Add a model",label:"Display name",type:"Type",internal:"Internal",external:"External",kind:"Protocol",modelName:"Model name on the server",keyEnv:"Key environment variable",license:"License",add:"Add and test connection",addNote:"Model weights are downloaded on the vLLM server itself (see deploy/README). Register the model here once it is running to add it to routing.",switchH:"Switch log",jobsH:"Recent builds",errH:"Error log",
+ active:"Active model now",none:"None",jobsDone:"Successful builds",jobsFail:"Failed or stopped",intTasks:"Tasks run on internal models",extCost:"External cost this month (estimate)",
+ st:{up:"Up",down:"Down",cooling:"Cooling down",unknown:"Not checked yet",disabled:"Disabled"},rs:{billing:"out of credit",auth:"invalid key",rate:"service busy",server:"server error",network:"unreachable",bad_request:"request rejected"},
+ def:"Default",fb:"Fallback",tasks:"Tasks",fails:"Failures",lat:"Avg response",cost:"Month cost",until:"until",manualWait:"Parked until an admin resumes it",check:"Check",test:"Test",enable:"Enable",disable:"Disable",resume:"Resume",makeDef:"Make default",remove:"Remove",
+ testSpend:"Testing an external model spends a few tokens of credit. Press Test again within 5 seconds to confirm.",testOk:(ms,r)=>"Test passed in "+ms+" ms: "+r,testFail:m=>"Test failed: "+m,saved:"Saved",
+ creditNote:"Anthropic's API does not expose the remaining balance. The panel shows an estimated cost from token counts and the pricePerMTok you configure; running out of credit is detected from the API's own response and triggers an immediate switch.",
+ cpu:"CPU",ram:"Memory",gpu:"GPU",noGpu:"Not available: ",inf:"Model server (vLLM)",run:"Running",wait:"Waiting",kv:"KV cache usage",unavail:"No readings: ",
+ when:"When",from:"From",to:"To",why:"Reason",kept:"Kept",job:"Job",status:"Status",models:"Models",project:"Project",kindH:"Kind",message:"Message",js:{done:"Done",failed:"Failed",interrupted:"Stopped",running:"Running"},empty:"Nothing yet.",srvOk:"Connected",srvBad:"Not connected"}};
+let lang="ar";try{lang=JSON.parse(localStorage.getItem("bannaa.v2")||"{}").lang||"ar"}catch(e){}
+const t=k=>I[lang][k];
+let token="";try{token=sessionStorage.getItem("bannaa.admin")||""}catch(e){}
+let O=null,testArm={},dirty=false;
+const el=(tag,props={},...kids)=>{const e=document.createElement(tag);for(const[k,v]of Object.entries(props)){if(k=="class")e.className=v;else if(k.startsWith("on"))e.addEventListener(k.slice(2),v);else if(v!=null)e.setAttribute(k,v)}for(const c of kids.flat())if(c!=null)e.append(c instanceof Node?c:document.createTextNode(String(c)));return e};
+const toast=m=>{const x=$("#toast");x.textContent=m;x.hidden=false;clearTimeout(toast.t);toast.t=setTimeout(()=>x.hidden=true,4500)};
+const fmtT=s=>{try{return new Date(s).toLocaleString(lang=="ar"?"ar-SA":"en-GB",{hour:"2-digit",minute:"2-digit",day:"numeric",month:"short"})}catch(e){return s}};
+async function api(path,opt={}){
+  const m=opt.method||"GET";
+  const h={"content-type":"application/json",...(m!="GET"?{"x-bannaa":"1"}:{}),...(token?{authorization:"Bearer "+token}:{}),...(opt.headers||{})};
+  const r=await fetch(path,{...opt,headers:h,credentials:"same-origin"});
+  if(r.status==401||r.status==403){$("#login").hidden=false;$("#app").hidden=true;$("#tabs").hidden=true;const j=await r.json().catch(()=>({}));if(r.status==403)$("#lerr").textContent=t("adminOnly");throw new Error("401")}
+  const ct=r.headers.get("content-type")||"";const j=ct.includes("json")?await r.json().catch(()=>({})):await r.text();if(!r.ok)throw new Error((j&&j.error)||("HTTP "+r.status));return j}
+function applyLang(){document.documentElement.lang=lang;document.documentElement.dir=lang=="ar"?"rtl":"ltr";
+  document.querySelectorAll("[data-i]").forEach(e=>e.textContent=t(e.dataset.i));document.querySelectorAll("[data-ph]").forEach(e=>{e.placeholder=t(e.dataset.ph);e.setAttribute("aria-label",t(e.dataset.ph))});
+  $("#langB").textContent=t("langB");if(O)render();if(tab!="models")loadTab()}
+async function load(){
+  try{O=await api("/api/admin/overview");$("#login").hidden=true;$("#app").hidden=false;$("#tabs").hidden=false;$("#lerr").textContent="";$("#srv").textContent=t("srvOk");render()}
+  catch(e){if(e.message!="401"){$("#srv").textContent=t("srvBad")}}}
+function render(){
+  const ms=O.models,act=ms.find(m=>m.id==O.active);
+  const intTasks=ms.filter(m=>m.type=="internal").reduce((a,m)=>a+m.metrics.tasks,0);
+  const cost=ms.filter(m=>m.type=="external").reduce((a,m)=>a+m.metrics.monthCostUSD,0);
+  $("#kpis").replaceChildren(
+    el("div",{class:"kpi active"},el("small",{},t("active")),el("b",{},act?act.label:t("none"))),
+    el("div",{class:"kpi"},el("small",{},t("jobsDone")),el("b",{},O.jobs.done)),
+    el("div",{class:"kpi"},el("small",{},t("jobsFail")),el("b",{},O.jobs.failed+O.jobs.interrupted)),
+    el("div",{class:"kpi"},el("small",{},t("intTasks")),el("b",{},intTasks)),
+    el("div",{class:"kpi"},el("small",{},t("extCost")),el("b",{dir:"ltr"},"$"+cost.toFixed(2))),
+    ...ms.filter(m=>m.type=="internal").slice(0,2).flatMap(m=>{const inf=(O.system.inference||[]).find(v=>v.id==m.id)||{};const gs=inf.gpuServer;
+      const g=gs&&gs.available&&gs.gpu&&gs.gpu.available?gs.gpu.gpus:(O.system.gpu.available?O.system.gpu.gpus:null);
+      const mem=g?g.reduce((a,x)=>a+x.memUsedMB,0)/1024:null,tot=g?g.reduce((a,x)=>a+x.memTotalMB,0)/1024:null;
+      return [el("div",{class:"kpi"},el("small",{},t("intModel")),el("b",{style:"font-size:16px"},el("span",{class:"dot s-"+m.status,style:"display:inline-block;margin-inline-end:6px"}),m.label),el("small",{dir:"ltr",style:"text-align:start"},m.model||"")),
+        el("div",{class:"kpi"},el("small",{},t("gpuSrv")),el("b",{style:"font-size:16px"},inf.available?t("connected"):t("notConnected")),el("small",{},g?t("vram")+": "+mem.toFixed(1)+" / "+tot.toFixed(1)+" GB":t("noGpuData"))),
+        el("div",{class:"kpi"},el("small",{},t("speed")),el("b",{dir:"ltr"},m.metrics.avgTokensPerSec!=null?m.metrics.avgTokensPerSec+" tok/s":"—"),el("small",{},m.metrics.avgTtftMs!=null?t("ttft")+" "+(m.metrics.avgTtftMs/1000).toFixed(1)+" s":t("noRuns")))]}));
+  $("#models").replaceChildren(...ms.map(modelCard));
+  // settings
+  const S=O.settings;
+  if(!dirty){
+  $("#sDef").replaceChildren(...ms.map(m=>el("option",{value:m.id},m.label)));$("#sDef").value=S.defaultModel;
+  renderOrder(S.fallbackOrder.filter(id=>ms.some(m=>m.id==id)));
+  $("#sRes").value=S.resumeExternal;$("#sCool").value=S.cooldownMinutes;$("#sBCool").value=S.billingCooldownMinutes;}
+  renderSys();
+  table("#swT",[t("when"),t("from"),t("to"),t("why"),t("kept")],O.switches.map(s=>[fmtT(s.at),s.from||"",s.to||(s.event=="resumed_by_admin"?t("resume")+": "+s.model:""),s.reason?(t("rs")[s.reason]||s.reason):"",s.keptChars!=null?s.keptChars:""]));
+  const spd=j=>{const c=(j.calls||[]).filter(x=>x.timing&&x.timing.tokensPerSec);return c.length?c[c.length-1].timing.tokensPerSec+" tok/s":""};
+  table("#jobT",[t("when"),t("project"),t("status"),t("models"),t("speed"),t("kept")],O.recentJobs.map(j=>[fmtT(j.created),j.projectId,(t("js")[j.status]||j.status)+(j.version?" · v"+j.version:""),(j.models||[]).join(" → "),spd(j),j.keptChars||""]));
+  table("#errT",[t("when"),t("kindH"),{ltr:t("message")}],O.errors.map(e=>[fmtT(e.at),t("rs")[e.kind]||e.kind,{ltr:e.message}]));}
+function table(sel,head,rows){const T=$(sel);
+  if(!rows.length){T.replaceChildren(el("tr",{},el("td",{},t("empty"))));return}
+  T.replaceChildren(el("thead",{},el("tr",{},...head.map(h=>el("th",{},typeof h=="object"?h.ltr:h)))),el("tbody",{},...rows.map(r=>el("tr",{},...r.map(c=>typeof c=="object"&&c?el("td",{class:"ltr"},c.ltr):el("td",{},c))))))}
+function modelCard(m){
+  const S=O.settings;
+  const st=m.status,stTxt=t("st")[st]||st;
+  const cool=m.cooldownUntil&&m.cooldownUntil>Date.now()?" · "+t("until")+" "+fmtT(m.cooldownUntil):"";
+  const btn=(label,fn,cls="")=>el("button",{class:"btn "+cls,type:"button",onclick:fn},label);
+  const acts=[btn(t("check"),()=>act(m.id,"check")),btn(t("test"),()=>test(m))];
+  if(m.needsManualResume||st=="cooling")acts.push(btn(t("resume"),()=>act(m.id,"resume"),"pri"));
+  if(!m.isDefault)acts.push(btn(t("makeDef"),()=>saveSettings({defaultModel:m.id,fallbackOrder:[...new Set([S.defaultModel,...S.fallbackOrder])].filter(x=>x&&x!=m.id)})));
+  acts.push(m.disabled?btn(t("enable"),()=>act(m.id,"enable")):btn(t("disable"),()=>act(m.id,"disable")));
+  acts.push(btn(t("remove"),()=>act(m.id,"remove"),"danger"));
+  const k=m.metrics;
+  return el("div",{class:"model"},
+    el("div",{class:"mh"},el("span",{class:"dot s-"+st}),el("b",{},m.label),el("span",{class:"tag"+(m.type=="internal"?" int":"")},t(m.type)),m.isDefault?el("span",{class:"tag"},t("def")):m.fallbackRank>=0?el("span",{class:"tag"},t("fb")+" "+(m.fallbackRank+1)):null),
+    el("div",{class:"st"},stTxt+(m.reason?" · "+(t("rs")[m.reason]||m.reason):"")+cool,m.needsManualResume?el("div",{},el("em",{},t("manualWait"))):null),
+    el("div",{class:"st",dir:"ltr",style:"text-align:start"},el("em",{},[m.model,m.baseUrl,m.license].filter(Boolean).join(" · "))),
+    m.message?el("div",{class:"msg"},m.message):null,
+    el("div",{class:"grid4"},el("div",{},el("small",{},t("tasks")),el("b",{},k.tasks)),el("div",{},el("small",{},t("fails")),el("b",{},k.failures)),el("div",{},el("small",{},t("speed")),el("b",{dir:"ltr"},k.avgTokensPerSec!=null?k.avgTokensPerSec+" tok/s"+(k.speedEstimated?"*":""):"—")),el("div",{},el("small",{},t("cost")),el("b",{dir:"ltr"},m.type=="external"?"$"+k.monthCostUSD.toFixed(2):"—"))),
+    el("div",{class:"acts"},...acts))}
+function renderOrder(order){const U=$("#sOrder");U.replaceChildren(...order.map((id,i)=>{const m=O.models.find(x=>x.id==id);
+  const mv=d=>{const o=[...order];const j=i+d;if(j<0||j>=o.length)return;[o[i],o[j]]=[o[j],o[i]];renderOrder(o)};
+  return el("li",{"data-id":id},el("b",{},i+1),el("span",{},m?m.label:id),el("button",{class:"btn",type:"button","aria-label":"up",onclick:()=>mv(-1)},"↑"),el("button",{class:"btn",type:"button","aria-label":"down",onclick:()=>mv(1)},"↓"))}))}
+function renderSys(){const s=O.system,box=$("#sys");const kids=[];
+  const pct=(a,b)=>b?Math.round(a/b*100):0;
+  kids.push(el("p",{},el("b",{},t("cpu")+": "),s.cpu.cores+" cores · load "+s.cpu.load1.toFixed(2)+" ",el("small",{dir:"ltr"},s.cpu.model||"")));
+  const used=s.ram.totalMB-s.ram.freeMB;
+  kids.push(el("p",{},el("b",{},t("ram")+": "),(used/1024).toFixed(1)+" / "+(s.ram.totalMB/1024).toFixed(1)+" GB"),el("div",{class:"bar"},el("i",{style:"width:"+pct(used,s.ram.totalMB)+"%"})));
+  if(s.gpu.available)for(const g of s.gpu.gpus){kids.push(el("p",{},el("b",{},t("gpu")+" "+g.index+": "),g.name+" · "+(g.memUsedMB/1024).toFixed(1)+" / "+(g.memTotalMB/1024).toFixed(1)+" GB · "+g.utilPct+"% · "+g.tempC+"°C"),el("div",{class:"bar"},el("i",{style:"width:"+pct(g.memUsedMB,g.memTotalMB)+"%"})))}
+  else kids.push(el("p",{},el("b",{},t("gpu")+": "),t("noGpu"),el("span",{dir:"ltr"},s.gpu.reason)));
+  for(const v of s.inference){
+    kids.push(el("p",{},el("b",{},t("inf")+" ("+v.id+"): "),v.available?(t("run")+" "+(v.running??"—")+" · "+t("wait")+" "+(v.waiting??"—")+" · "+t("kv")+" "+(v.kvCacheUsage!=null?Math.round(v.kvCacheUsage*100)+"%":"—")+(v.generationTokensTotal!=null?" · "+t("genTotal")+" "+nf(v.generationTokensTotal):"")):[t("unavail"),el("span",{dir:"ltr"},v.reason||"")]));
+    const gs=v.gpuServer;
+    if(gs===null||gs===undefined){kids.push(el("p",{class:"note"},t("noAgent")));continue}
+    if(!gs.available){kids.push(el("p",{},el("b",{},t("gpuSrv")+": "),el("span",{dir:"ltr"},gs.reason)));continue}
+    kids.push(el("p",{},el("b",{},t("gpuSrv")+" ("+gs.host+"): "),t("cpu")+" "+gs.cpu.cores+" · load "+gs.cpu.load1.toFixed(2)+" · "+t("ram")+" "+((gs.ram.totalMB-gs.ram.freeMB)/1024).toFixed(1)+" / "+(gs.ram.totalMB/1024).toFixed(1)+" GB"+(gs.disk?" · disk "+gs.disk.freeGB+" GB free":"")));
+    if(gs.gpu.available)for(const g of gs.gpu.gpus)kids.push(el("p",{},el("b",{},"GPU "+g.index+": "),g.name+" · "+(g.memUsedMB/1024).toFixed(1)+" / "+(g.memTotalMB/1024).toFixed(1)+" GB · "+g.utilPct+"% · "+g.tempC+"°C"),el("div",{class:"bar"},el("i",{style:"width:"+pct(g.memUsedMB,g.memTotalMB)+"%"})));
+    else kids.push(el("p",{},el("b",{},"GPU: "),t("noGpu"),el("span",{dir:"ltr"},gs.gpu.reason)))}
+  box.replaceChildren(...kids)}
+async function act(id,a){try{await api("/api/admin/models/"+encodeURIComponent(id)+"/"+a,{method:"POST",body:"{}"});await load()}catch(e){if(e.message!="401")toast(e.message)}}
+async function test(m){
+  if(m.type=="external"&&!(testArm[m.id]>Date.now())){testArm[m.id]=Date.now()+5000;toast(t("testSpend"));return}
+  testArm[m.id]=0;toast("…");
+  try{const r=await api("/api/admin/models/"+encodeURIComponent(m.id)+"/test",{method:"POST",body:JSON.stringify({allowSpend:m.type=="external"})});toast(r.ok?t("testOk")(r.ms,r.reply):t("testFail")(r.message));await load()}catch(e){if(e.message!="401")toast(e.message)}}
+async function saveSettings(p){try{await api("/api/admin/settings",{method:"PUT",body:JSON.stringify(p)});dirty=false;toast(t("saved"));await load()}catch(e){if(e.message!="401")toast(e.message)}}
+$("#sf").addEventListener("submit",e=>{e.preventDefault();
+  const def=$("#sDef").value,order=[...document.querySelectorAll("#sOrder li")].map(li=>li.dataset.id).filter(x=>x!=def);
+  for(const m of O.models)if(m.id!=def&&!order.includes(m.id))order.push(m.id);
+  saveSettings({defaultModel:def,fallbackOrder:order,resumeExternal:$("#sRes").value,cooldownMinutes:Math.max(0,+$("#sCool").value||0),billingCooldownMinutes:Math.max(0,+$("#sBCool").value||0)})});
+$("#af").addEventListener("submit",async e=>{e.preventDefault();const f=new FormData(e.target),b={};for(const[k,v]of f)if(v)b[k]=v;
+  try{await api("/api/admin/models",{method:"POST",body:JSON.stringify(b)});e.target.reset();toast(t("saved"));await load()}catch(err){if(err.message!="401")toast(err.message)}});
+$("#lf").addEventListener("submit",e=>{e.preventDefault();$("#lerr").textContent="";token=$("#tok").value.trim();try{sessionStorage.setItem("bannaa.admin",token)}catch(x){}load()});
+$("#sf").addEventListener("input",()=>{dirty=true});$("#sOrder").addEventListener("click",()=>{dirty=true});
+$("#refresh").onclick=()=>{dirty=false;load()};
+$("#langB").onclick=()=>{lang=lang=="ar"?"en":"ar";applyLang()};
+/* ---------- admin sign-in with an account ---------- */
+$("#lfe").addEventListener("submit",async e=>{e.preventDefault();$("#lerr").textContent="";
+  try{const r=await fetch("/api/auth/login",{method:"POST",headers:{"content-type":"application/json","x-bannaa":"1"},body:JSON.stringify({email:$("#lem").value,password:$("#lpw").value})});
+    const j=await r.json().catch(()=>({}));if(!r.ok){$("#lerr").textContent=j.error||("HTTP "+r.status);return}
+    $("#lpw").value="";token="";try{sessionStorage.removeItem("bannaa.admin")}catch(x){}await load()}catch(err){$("#lerr").textContent=err.message}});
+/* ---------- tabs ---------- */
+let tab="models";
+function showTab(n){tab=n;document.querySelectorAll("#tabs button").forEach(b=>b.setAttribute("aria-selected",b.dataset.t==n));document.querySelectorAll("[data-tab]").forEach(d=>d.hidden=d.dataset.tab!=n);loadTab()}
+document.querySelectorAll("#tabs button").forEach(b=>b.onclick=()=>showTab(b.dataset.t));
+function loadTab(){({intel:loadIntel,cloud:loadCloud,local:loadLocal,users:loadUsers,projects:loadProjects,usage:loadUsage,security:loadSecurity,platform:loadPlatform}[tab]||(()=>{}))()}
+const nf=n=>(+n||0).toLocaleString(lang=="ar"?"ar-SA":"en-US");
+function tbl(T,head,rows){if(!rows.length){T.replaceChildren(el("tr",{},el("td",{},t("empty"))));return}
+  T.replaceChildren(el("thead",{},el("tr",{},...head.map(h=>el("th",{},h)))),el("tbody",{},...rows))}
+/* users */
+let uTimer=null,openEdit=null;
+$("#uq").addEventListener("input",()=>{clearTimeout(uTimer);uTimer=setTimeout(loadUsers,250)});
+async function loadUsers(){
+  let us;try{us=await api("/api/admin/users?q="+encodeURIComponent($("#uq").value))}catch(e){if(e.message!="401")toast(e.message);return}
+  $("#ucount").textContent=nf(us.length);const meId=O&&O.me?O.me.id:null;
+  const rows=[];
+  for(const u of us){
+    const perm=[u.canBuild?null:el("span",{class:"pill bad"},t("noBuild")),u.canUseExternal?null:el("span",{class:"pill"},t("onlyInt")),u.canUseInternal?null:el("span",{class:"pill"},t("noInt"))].filter(Boolean);
+    rows.push(el("tr",{},
+      el("td",{},el("b",{},u.name),el("div",{class:"note",dir:"ltr",style:"text-align:start;margin:0"},u.email)),
+      el("td",{},el("span",{class:"pill"+(u.role=="admin"?" adm":"")},u.role=="admin"?t("adminR"):t("userR"))),
+      el("td",{},el("span",{class:"pill "+(u.status=="active"?"ok":"bad")},u.status=="active"?t("active2"):t("disabled2"))),
+      el("td",{},...(perm.length?perm:["—"])),
+      el("td",{},nf(u.usage.buildsMonth)+" "+t("builds")+" · "+nf(u.usage.tokensMonth)+" "+t("tok")),
+      el("td",{},nf(u.projects)),
+      el("td",{},u.lastLogin?fmtT(u.lastLogin):"—"),
+      el("td",{},el("button",{class:"btn",type:"button",onclick:()=>{openEdit=openEdit==u.id?null:u.id;loadUsers()}},t("edit")))));
+    if(openEdit==u.id)rows.push(el("tr",{},el("td",{colspan:"8"},editForm(u,u.id==meId))));
+  }
+  tbl($("#uT"),[t("uName"),t("uRole"),t("uStatus"),t("uPerm"),t("uUse"),t("uProj"),t("uLast"),""],rows)}
+function editForm(u,self){
+  const L=u.limits||{};const inp=(k)=>el("input",{type:"number",min:"0",name:k,value:L[k]!=null?L[k]:"",placeholder:O&&O.platform?String(O.platform.defaultLimits[k]):""});
+  const f=el("form",{class:"edit"},
+    el("div",{class:"g"},
+      el("label",{},t("uRole"),(()=>{const s=el("select",{name:"role"},el("option",{value:"user"},t("userR")),el("option",{value:"admin"},t("adminR")));s.value=u.role;s.disabled=self;return s})()),
+      el("label",{},t("uStatus"),(()=>{const s=el("select",{name:"status"},el("option",{value:"active"},t("active2")),el("option",{value:"disabled"},t("disabled2")));s.value=u.status;s.disabled=self;return s})()),
+      el("label",{class:"chk"},(()=>{const c=el("input",{type:"checkbox",name:"canBuild"});c.checked=u.canBuild;return c})(),t("canBuild")),
+      el("label",{class:"chk"},(()=>{const c=el("input",{type:"checkbox",name:"canUseExternal"});c.checked=u.canUseExternal;return c})(),t("canExt")),
+      el("label",{class:"chk"},(()=>{const c=el("input",{type:"checkbox",name:"canUseInternal"});c.checked=u.canUseInternal;return c})(),t("canInt")),
+      el("label",{class:"chk"},(()=>{const c=el("input",{type:"checkbox",name:"canPublish"});c.checked=u.canPublish!==false;return c})(),t("canPub"))),
+    el("b",{style:"font-size:13px"},t("limitsH")),
+    el("div",{class:"g"},el("label",{},t("lHour"),inp("buildsPerHour")),el("label",{},t("lDay"),inp("buildsPerDay")),el("label",{},t("lTokens"),inp("tokensPerMonth")),el("label",{},t("lConc"),inp("concurrent")),el("label",{},t("lStore"),inp("storageMB")),el("label",{},t("lSites"),inp("maxSites")),el("label",{},t("lDomains"),inp("maxDomains"))),
+    self?el("p",{class:"note"},t("selfNote")):null,
+    el("div",{class:"acts"},el("button",{class:"btn pri"},t("save")),el("button",{class:"btn",type:"button",onclick:async(ev)=>{
+      try{const r=await api("/api/admin/users/"+u.id+"/reset-link",{method:"POST",body:"{}"});const box=el("div",{class:"link"},r.link);
+        const cp=el("button",{class:"btn",type:"button",onclick:async()=>{try{await navigator.clipboard.writeText(r.link);cp.textContent=t("copied")}catch(x){}}},t("copy"));
+        ev.target.parentNode.after(el("div",{style:"display:grid;gap:6px"},box,cp))}catch(e){toast(e.message)}}},t("resetLink"))));
+  f.addEventListener("submit",async e=>{e.preventDefault();const fd=new FormData(f);
+    const limits={};for(const k of["buildsPerHour","buildsPerDay","tokensPerMonth","concurrent","storageMB","maxSites","maxDomains"]){const v=fd.get(k);if(v!==""&&v!=null)limits[k]=+v}
+    const body={canBuild:f.canBuild.checked,canUseExternal:f.canUseExternal.checked,canUseInternal:f.canUseInternal.checked,canPublish:f.canPublish.checked,limits:Object.keys(limits).length?limits:null};
+    if(!self){body.role=fd.get("role");body.status=fd.get("status")}
+    try{await api("/api/admin/users/"+u.id,{method:"PUT",body:JSON.stringify(body)});toast(t("saved"));openEdit=null;loadUsers()}catch(err){toast(err.message)}});
+  return f}
+/* projects & jobs */
+$("#pq").addEventListener("input",()=>{clearTimeout(uTimer);uTimer=setTimeout(loadProjects,250)});
+async function loadProjects(){
+  let ps,js;try{[ps,js]=await Promise.all([api("/api/admin/projects"),api("/api/admin/jobs")])}catch(e){if(e.message!="401")toast(e.message);return}
+  const q=$("#pq").value.trim().toLowerCase();if(q)ps=ps.filter(p=>(p.name+" "+p.ownerEmail).toLowerCase().includes(q));
+  tbl($("#pT"),[t("project"),t("owner"),t("versions"),t("updated"),""],ps.slice(0,300).map(p=>el("tr",{},
+    el("td",{},p.name,p.archived?el("span",{class:"pill",style:"margin-inline-start:6px"},t("archived")):null),
+    el("td",{dir:"ltr",style:"text-align:start"},p.ownerEmail),el("td",{},nf(p.versions)),el("td",{},fmtT(p.updated)),
+    el("td",{},p.cur?el("button",{class:"btn",type:"button",onclick:()=>viewProject(p)},t("view")):"—"))));
+  const emails=Object.fromEntries(ps.map(p=>[p.ownerId,p.ownerEmail]));
+  tbl($("#ajT"),[t("when"),t("owner"),t("project"),t("status"),t("models"),t("kept")],js.slice(0,200).map(j=>el("tr",{},
+    el("td",{},fmtT(j.created)),el("td",{dir:"ltr",style:"text-align:start"},emails[j.ownerId]||j.ownerId||"—"),el("td",{},j.projectId),
+    el("td",{},(t("js")[j.status]||j.status)+(j.version?" · v"+j.version:"")),el("td",{},(j.models||[]).join(" → ")),el("td",{},j.keptChars||""))))}
+async function viewProject(p){try{const h=await api("/api/admin/projects/"+encodeURIComponent(p.ownerId)+"/"+encodeURIComponent(p.id)+"/versions/"+p.cur);
+  $("#viewT").textContent=p.name+" · "+p.ownerEmail;$("#viewD iframe").srcdoc=h;$("#viewD").showModal()}catch(e){toast(e.message)}}
+$("#viewX").onclick=()=>{$("#viewD").close();$("#viewD iframe").srcdoc=""};
+/* usage */
+async function loadUsage(){let u;try{u=await api("/api/admin/usage")}catch(e){if(e.message!="401")toast(e.message);return}
+  tbl($("#uuT"),[t("uName"),t("builds"),t("ext")+" ("+t("tok")+")",t("int")+" ("+t("tok")+")",t("total")],u.byUser.map(r=>el("tr",{},el("td",{},el("b",{},r.name),el("div",{class:"note",dir:"ltr",style:"text-align:start;margin:0"},r.email)),el("td",{},nf(r.builds)),el("td",{},nf(r.ext)),el("td",{},nf(r.int)),el("td",{},nf(r.ext+r.int)))));
+  tbl($("#umT"),[t("model"),t("tasks"),t("fails"),t("lat"),t("tok"),t("cost")],u.byModel.map(m=>el("tr",{},el("td",{},m.label+" ",el("span",{class:"pill"},t(m.type))),el("td",{},nf(m.tasks)),el("td",{},nf(m.failures)),el("td",{},m.avgMs!=null?(m.avgMs/1000).toFixed(1)+" s":"—"),el("td",{},nf(m.inputTokens+m.outputTokens)),el("td",{dir:"ltr"},m.type=="external"?"$"+m.monthCostUSD.toFixed(2):"—"))))}
+/* security */
+function fillEvents(){const s=$("#sev"),v=s.value;s.replaceChildren(el("option",{value:""},t("allEvents")),...Object.entries(t("ev")).map(([k,l])=>el("option",{value:k},l)));s.value=v}
+$("#sev").onchange=loadSecurity;$("#sref").onclick=loadSecurity;
+async function loadSecurity(){if($("#sev").options.length<2)fillEvents();
+  let rows;try{rows=await api("/api/admin/security?limit=300"+($("#sev").value?"&event="+encodeURIComponent($("#sev").value):""))}catch(e){if(e.message!="401")toast(e.message);return}
+  const bad=new Set(["login_failed","login_locked","login_disabled","rate_limited","bot_blocked","admin_denied","forbidden_access","reset_failed","password_change_failed","build_refused","mail_failed"]);
+  tbl($("#secT"),[t("when"),t("event"),t("email"),t("ip"),t("detail")],rows.map(r=>el("tr",{},el("td",{},fmtT(r.at)),el("td",{},el("span",{class:"pill"+(bad.has(r.event)?" bad":"")},t("ev")[r.event]||r.event)),
+    el("td",{dir:"ltr",style:"text-align:start"},r.email||r.user_id||"—"),el("td",{dir:"ltr",style:"text-align:start"},r.ip||"—"),el("td",{class:"ltr"},r.detail||""))))}
+/* platform */
+async function loadPlatform(){let p;try{p=await api("/api/admin/platform")}catch(e){return}
+  $("#preg").value=p.registration;$("#pmax").value=p.maxConcurrentBuilds;const L=p.defaultLimits;$("#plh").value=L.buildsPerHour;$("#pld").value=L.buildsPerDay;$("#plt").value=L.tokensPerMonth;$("#plc").value=L.concurrent}
+$("#pf").addEventListener("submit",async e=>{e.preventDefault();
+  try{await api("/api/admin/platform",{method:"PUT",body:JSON.stringify({registration:$("#preg").value,maxConcurrentBuilds:+$("#pmax").value,defaultLimits:{buildsPerHour:+$("#plh").value,buildsPerDay:+$("#pld").value,tokensPerMonth:+$("#plt").value,concurrent:+$("#plc").value}})});toast(t("saved"));loadPlatform()}catch(err){toast(err.message)}});
+/* ---------- Bannaa Cloud ---------- */
+const fb=b=>b>=1073741824?(b/1073741824).toFixed(2)+" GB":b>=1048576?(b/1048576).toFixed(1)+" MB":Math.ceil(b/1024)+" KB";
+async function loadCloud(){let o;try{o=await api("/api/admin/cloud")}catch(e){if(e.message!="401")toast(e.message);return}
+  api("/api/admin/publish").then(P=>{const ar=lang=="ar";$("#cPubH").textContent=ar?"سجل النشر والأخطاء (Bannaa Publish)":"Publish & error log (Bannaa Publish)";
+    $("#cPubN").textContent=(ar?"إخفاقات آخر 24 ساعة: ":"Failures in the last 24 h: ")+P.failures24h+" · "+(ar?"التطبيقات التي فشل التحقق من تشغيلها: ":"Apps failing the live check: ")+P.sites.filter(s=>s.health&&s.health.ok===false).map(s=>s.slug).join(", ");
+    tbl($("#cPubT"),[t("when"),ar?"العملية":"Action",ar?"المستخدم":"User",ar?"التطبيق":"App",ar?"النتيجة":"Result",ar?"التفاصيل":"Details"],P.log.map(l=>el("tr",{},el("td",{},fmtT(l.at)),el("td",{dir:"ltr"},l.action),el("td",{dir:"ltr"},(l.ownerId||"").slice(0,9)),el("td",{dir:"ltr"},(P.sites.find(s=>s.id==l.siteId)||{}).slug||l.projectId||"—"),
+      el("td",{},el("span",{class:"pill "+(l.ok?"ok":"bad")},l.ok?"✓":"✗ "+(l.code||""))),el("td",{style:"max-width:360px;overflow-wrap:anywhere"},(l.rev?"rev "+l.rev+" · ":"")+(l.message||"")))))}).catch(()=>{});
+  const T=o.totals;$("#cKpi").replaceChildren(...[["cTotSites",nf(T.sites)],["cTotRun",nf(T.running)],["cTotDom",nf(T.domains)],["cTotStore",fb(T.storageBytes)]].map(([k,v])=>el("div",{class:"kpi"},el("small",{},t(k)),el("b",{},v))));
+  const s=o.system,used=s.ram.totalMB-s.ram.freeMB,hs=o.appHost;
+  $("#cSys").replaceChildren(el("p",{},el("b",{},t("cpu")+": "),s.cpu.cores+" cores · load "+s.cpu.load1.toFixed(2)),
+    el("p",{},el("b",{},t("ram")+": "),(used/1024).toFixed(1)+" / "+(s.ram.totalMB/1024).toFixed(1)+" GB"),el("div",{class:"bar"},el("i",{style:"width:"+Math.round(used/s.ram.totalMB*100)+"%"})),
+    el("p",{},el("b",{},t("cDisk")+": "),o.disk.freeGB+" GB "+(lang=="ar"?"حر من ":"free of ")+o.disk.totalGB+" GB"),el("div",{class:"bar"},el("i",{style:"width:"+Math.round((1-o.disk.freeGB/o.disk.totalGB)*100)+"%"})),
+    el("p",{},el("b",{},t("cAppHost")+": "),hs&&!hs.error?(nf(hs.requests)+" "+t("cReq")+" · "+Object.keys(hs.bySite||{}).length+" apps · errors "+hs.errors):el("span",{class:"note"},hs&&hs.error?hs.error:t("cAppHostNA"))),
+    el("p",{class:"note"},"apps domain: "+o.appsDomain));
+  const req=id=>hs&&hs.bySite&&hs.bySite[id]?nf(hs.bySite[id].requests):"—";
+  const emails=Object.fromEntries(o.users.map(u=>[u.id,u.email]));
+  const sact=(id,a)=>async()=>{try{await api("/api/admin/cloud/sites/"+id+"/"+a,{method:"POST",body:JSON.stringify(a=="suspend"?{reason:"admin"}:{})});loadCloud()}catch(e){toast(e.message)}};
+  tbl($("#cSiteT"),[t("project"),t("owner"),t("status"),t("cReq"),""],o.sites.map(x=>el("tr",{},
+    el("td",{},el("a",{href:/^https?:/.test(x.url)?x.url:"#",target:"_blank",rel:"noopener",dir:"ltr"},x.url),...x.domains.filter(d=>d.verified).map(d=>el("div",{class:"note",dir:"ltr",style:"margin:0;text-align:start"},d.domain))),
+    el("td",{dir:"ltr",style:"text-align:start"},emails[x.ownerId]||x.ownerId),
+    el("td",{},el("span",{class:"pill "+(x.status=="running"?"ok":x.status=="suspended"?"bad":"")},x.status)," r"+x.rev),
+    el("td",{},req(x.id)),
+    el("td",{},el("div",{class:"acts",style:"padding:0"},x.status=="suspended"?el("button",{class:"btn",type:"button",onclick:sact(x.id,"resume")},t("resume")):el("button",{class:"btn danger",type:"button",onclick:sact(x.id,"suspend")},t("suspend")),
+      el("button",{class:"btn ghost danger",type:"button",onclick:sact(x.id,"unpublish")},t("unpubA")))))));
+  tbl($("#cUserT"),[t("uName"),t("cUsed"),t("cQuota"),t("cProj"),t("cSitesN"),t("cBackupsN")],o.users.map(u=>{const pct=Math.round(u.usage.total/(u.quota.storageMB*1048576)*100);
+    return el("tr",{},el("td",{dir:"ltr",style:"text-align:start"},u.email),el("td",{},fb(u.usage.total)+" ("+pct+"%)",el("div",{class:"bar"},el("i",{style:"width:"+Math.min(100,pct)+"%"}))),el("td",{},u.quota.storageMB+" MB"),el("td",{},fb(u.usage.projects)),el("td",{},nf(u.sites)+" · "+fb(u.usage.sites)),el("td",{},fb(u.usage.backups)))}));
+  tbl($("#cBkT"),[t("when"),t("cTotStore"),t("uName")],o.platformBackups.slice(0,10).map(b=>el("tr",{},el("td",{dir:"ltr"},b.name),el("td",{},fb(b.bytes)),el("td",{},nf(b.users)+" · "+nf(b.sites)))))}
+$("#cBkGo").onclick=async()=>{try{await api("/api/admin/cloud/backup",{method:"POST",body:"{}"});toast(t("saved"));loadCloud()}catch(e){toast(e.message)}};
+/* ---------- Internal AI Models ---------- */
+let LO=null,dlArm={},lTimer=null;
+async function loadLocal(force){let o;try{o=await api("/api/admin/local"+(force?"?refresh=1":""))}catch(e){if(e.message!="401")toast(e.message);return}LO=o;renderLocal();
+  clearTimeout(lTimer);if(tab=="local"&&o.rows.some(r=>r.download&&r.download.status=="downloading"))lTimer=setTimeout(()=>loadLocal(),2500)}
+$("#hwScan").onclick=()=>loadLocal(true);
+function renderLocal(){const h=LO.hardware,rt=h.runtimes,ok=(b)=>el("span",{class:"pill "+(b?"ok":"bad")},b?"✓":"✗");
+  const line=(k,...v)=>el("p",{style:"margin:6px 0"},el("b",{},t(k)+": "),...v);
+  $("#hwBox").replaceChildren(
+    line("os",(h.os.distro||h.os.platform)+" · "+h.os.arch),
+    line("cpuL",h.cpu.cores+" cores · "+(h.cpu.model||"")+(h.cpu.flags.length?" · "+h.cpu.flags.join(", "):"")),
+    line("ramL",h.ram.totalGB+" GB · "+h.ram.availableGB+" GB "+t("avail")),
+    line("gpuL",h.gpu.kind=="none"?t("noGpuHw")+(h.gpu.reason?" ("+h.gpu.reason+")":""):h.gpu.gpus.map(g=>(g.name||"GPU")+(g.memTotalGB?" "+g.memTotalGB+" GB":"")).join(", ")+" · "+h.gpu.totalVramGB+" GB"),
+    line("diskL",(h.disk.freeGB!=null?h.disk.freeGB+" GB "+t("free"):"—")+" · "+h.disk.path),
+    line("rtL",...["ollama","llamacpp","vllm","sglang"].flatMap(k=>[ok(rt[k].available)," "+k+(rt[k].version?" "+String(rt[k].version).slice(0,20):"")+"  "])),
+    line("netL",ok(h.network.huggingface.ok)," huggingface.co  ",ok(h.network.ollamaRegistry.ok)," registry.ollama.ai"),
+    el("p",{class:"note"},fmtT(h.at)));
+  const R=LO.recommendation,nm=r=>r.name+" "+r.quant+" ("+r.sizeGB+" GB)";const rb=[];
+  if(R.startWith){rb.push(line("startWith",nm(R.startWith)+" · "+t("modes")[R.startWith.fit.mode]+(R.startWith.fit.speed?" · "+t("speeds")[R.startWith.fit.speed]:"")));if(R.upgrade&&R.upgrade.id!=R.startWith.id)rb.push(line("upgrade",nm(R.upgrade)))}
+  else if(R.startWithIfUnblocked){rb.push(line("ifUnblocked",nm(R.startWithIfUnblocked)),el("p",{},el("b",{},t("blockersH")+":")),el("ul",{},...R.startWithIfUnblocked.blockers.map(b=>el("li",{dir:"ltr",style:"text-align:start"},b))))}
+  else rb.push(el("p",{},el("b",{},t("noneFits"))));
+  rb.push(el("p",{class:"note"},t("gpuSrvNote")));$("#recBox").replaceChildren(...rb);
+  const S=LO.settings;$("#lsAuto").checked=S.autoStart;$("#lsRoute").checked=S.routeByComplexity;$("#lsSingle").checked=S.singleModel;$("#lsIdleV").value=S.idleMinutes;$("#lsCtxV").value=S.contextTokens;
+  const btn=(label,fn,cls="")=>el("button",{class:"btn "+cls,type:"button",onclick:fn},label);
+  tbl($("#libT"),[t("colModel"),t("colSize"),t("colLic"),t("colNeed"),t("colFit"),t("colState"),t("colSpeed"),t("colQ"),""],LO.rows.map(r=>{
+    const d=r.download;const pc=d&&d.total?Math.round(d.done/d.total*100):0;
+    const state=d&&d.status=="downloading"?el("div",{},t("downloading")+" "+pc+"%",el("div",{class:"bar"},el("i",{style:"width:"+pc+"%"}))):
+      el("div",{},el("span",{class:"pill "+(r.status=="installed"||r.status=="remote"?"ok":r.status=="incompatible"?"bad":"")},t("st2")[r.status]),r.running?el("span",{class:"pill adm",style:"margin-inline-start:4px"},t("running")):null,d&&d.status=="failed"?el("div",{class:"note",style:"color:var(--bad)"},t("failedDl")+": "+d.error):null,
+        r.blockers.length&&r.status!="incompatible"?el("div",{class:"note",dir:"ltr",style:"text-align:start"},r.blockers.join(" · ")):null);
+    const acts=[];
+    if(r.status=="downloadable"&&!(d&&d.status=="downloading"))acts.push(btn(dlArm[r.id]>Date.now()?t("dlConfirm")(r.sizeGB):t("dl"),async()=>{if(!(dlArm[r.id]>Date.now())){dlArm[r.id]=Date.now()+6000;renderLocal();return}dlArm[r.id]=0;try{await api("/api/admin/local/"+r.id+"/download",{method:"POST",body:JSON.stringify({confirm:true})});loadLocal()}catch(e){toast(e.message)}},dlArm[r.id]>Date.now()?"pri":""));
+    if(r.status=="installed")acts.push(r.running?btn(t("stop"),()=>lAct(r.id,"stop")):btn(t("start"),()=>lAct(r.id,"start"),"pri"));
+    if(r.running)acts.push(btn(t("qtest"),async(ev)=>{ev.target.textContent=t("testing");ev.target.disabled=true;await lAct(r.id,"test")}));
+    if(r.status=="installed"||r.status=="remote")acts.push(btn(r.isDefault?t("isDef"):t("setDef"),()=>lAct(r.id,"default")));
+    const q=r.lastTest;
+    return el("tr",{},el("td",{},el("b",{},r.name),el("div",{class:"note",style:"margin:0"},r.quant+" · "+r.params+(r.active!=r.params?" ("+r.active+")":"")+" · "+(r.runtime||r.runtimes.join("/")))),
+      el("td",{dir:"ltr"},r.sizeGB+" GB"),
+      el("td",{},r.license.url&&/^https:/.test(r.license.url)?el("a",{href:r.license.url,target:"_blank",rel:"noopener"},r.license.name):r.license.name,r.source&&r.source.source&&/community/.test(r.source.source)?el("div",{class:"note",style:"margin:0"},r.source.source):null),
+      el("td",{dir:"ltr"},"≈ "+r.needGB+" GB"),
+      el("td",{},r.fit.fits?(t("modes")[r.fit.mode]+(r.fit.speed?" · "+t("speeds")[r.fit.speed]:"")+(r.fit.tensorParallel>1?" · TP"+r.fit.tensorParallel:"")):el("span",{class:"note",dir:"ltr",style:"text-align:start"},r.fit.reason||"")),
+      el("td",{},state),
+      el("td",{dir:"ltr"},r.metrics&&r.metrics.avgTokensPerSec!=null?r.metrics.avgTokensPerSec+" tok/s":"—"),
+      el("td",{},q?t("testRes")(q.score,q.tokensPerSec):"—"),
+      el("td",{},el("div",{class:"acts",style:"padding:0"},...acts)))}))}
+async function lAct(id,a){try{const r=await api("/api/admin/local/"+id+"/"+a,{method:"POST",body:"{}"});if(a=="test")toast(t("testRes")(r.score,r.tokensPerSec));loadLocal()}catch(e){toast(e.message);loadLocal()}}
+$("#lsf").addEventListener("submit",async e=>{e.preventDefault();try{await api("/api/admin/local/settings",{method:"PUT",body:JSON.stringify({autoStart:$("#lsAuto").checked,routeByComplexity:$("#lsRoute").checked,singleModel:$("#lsSingle").checked,idleMinutes:+$("#lsIdleV").value,contextTokens:+$("#lsCtxV").value})});toast(t("saved"));loadLocal()}catch(err){toast(err.message)}});
+
+/* ---------- Bannaa AI Intelligence ---------- */
+const tt=(a,e)=>lang=="ar"?a:e;let IN=null,iTimer=null,iArm={},iMemRows=null;
+const ROLE_N={requirements:["تحليل المتطلبات","Requirements"],ui:["تصميم الواجهات","UI design"],db:["قواعد البيانات","Data model"],code:["البرمجة","Code"],fix:["الاختبار والإصلاح","Test & fix"],docs:["المساعدة والتوثيق","Docs & help"],memory:["الذاكرة","Memory"],review:["المراجعة","Review"]};
+const rn=r=>ROLE_N[r]?tt(...ROLE_N[r]):r;
+const ST_N={pending:["بانتظار","pending"],running:["يعمل","running"],done:["تم","done"],fallback:["بديل بالقواعد","rule fallback"],failed:["فشل","failed"],skipped:["تخطّي","skipped"],empty:["لا نتائج","nothing found"],issues:["مشكلات","issues"],partial:["جزئي","partial"],draft:["مسودة","draft"],testing:["قيد الاختبار المعزول","testing in sandbox"],tested:["نجح في الاختبار","passed sandbox"],approved:["معتمد","approved"],applied:["مطبّق","applied"],rejected:["مرفوض","rejected"],rolled_back:["تم التراجع","rolled back"],stale:["قديم (تغيّرت الملفات)","stale"]};
+const sn=s=>ST_N[s]?tt(...ST_N[s]):s;
+const pillFor=s=>el("span",{class:"pill "+(/^(done|tested|applied|approved)$/.test(s)?"ok":/^(failed|issues|rejected|stale)$/.test(s)?"bad":"")},sn(s));
+const iBtn=(label,fn,cls="")=>el("button",{class:"btn "+cls,type:"button",onclick:fn},label);
+const armed=(key,label,confirmLabel,fn,cls="")=>iBtn(iArm[key]>Date.now()?confirmLabel:label,async()=>{if(!(iArm[key]>Date.now())){iArm[key]=Date.now()+6000;renderIntel();return}iArm[key]=0;await fn()},iArm[key]>Date.now()?"pri":cls);
+async function iPost(p,b={}){try{const r=await api(p,{method:"POST",body:JSON.stringify(b)});return r}catch(e){if(e.message!="401")toast(e.message);return null}finally{loadIntel()}}
+async function loadIntel(refresh){try{IN=await api("/api/admin/intel"+(refresh?"?refresh=1":""))}catch(e){if(e.message!="401")toast(e.message);return}renderIntel();
+  clearTimeout(iTimer);if(tab=="intel"&&(IN.selfDev.testing.length||IN.library.rows.some(r=>r.download&&r.download.status=="downloading")||IN.runs.some(r=>r.status=="running")))iTimer=setTimeout(()=>loadIntel(),3000)}
+function renderIntel(){if(!IN)return;const L=IN.library,rows=L.rows;
+  $("#iRolesH").textContent=tt("من يتولى كل مهمة الآن","Who does each task now");$("#iSetH").textContent=tt("إعدادات العقل المركزي والتحويل بين النماذج","AI Core & model switching settings");
+  $("#iLibH").textContent=tt("مكتبة النماذج الدائمة","Permanent model library");$("#iUpd").textContent=tt("فحص التحديثات","Check for updates");
+  $("#iLibNote").textContent=tt("الملفات تُحفظ في "+L.storage.dir+" ولا تُنزَّل مرة أخرى عند إعادة التشغيل. التحديث يحتفظ بالإصدار السابق للرجوع إليه. لا يُنزَّل نموذج إلا إذا كان ترخيصه يسمح بالاستخدام التجاري ويتسع له العتاد.","Files are kept in "+L.storage.dir+" and are not downloaded again on restart. Updates keep the previous version for rollback. A model is downloaded only if its license allows commercial use and the hardware can run it.");
+  $("#iRunsH").textContent=tt("سجل المهام: العقل المركزي","Task log: AI Core");$("#iPerfH").textContent=tt("النماذج التي أثبتت كفاءتها لكل مهمة","Proven models per task");
+  $("#iMemH").textContent=tt("الذاكرة والخبرات","Memory & experience");$("#iMemGo").textContent=tt("بحث","Search");$("#iMemQ").placeholder=tt("ابحث في الذاكرة…","Search memory…");
+  if(!$("#iMemK").options.length)$("#iMemK").append(el("option",{value:""},tt("كل الأنواع","All kinds")),...["template","component","fix","settings","test"].map(k=>el("option",{value:k},k)));
+  $("#iSdH").textContent=tt("التطوير الذاتي","Self-development");$("#iSdAn").textContent=tt("تحليل الأداء واكتشاف نقاط الضعف","Analyse performance");
+  $("#iSdNote").textContent=tt("كل اقتراح يُختبر أولاً في نسخة معزولة مقابل الاختبارات الآلية كاملة (بما فيها اختبارات الأمان). لا يُطبَّق إلا بعد نجاحه وموافقة مدير، والتعديلات الحساسة (الحسابات، الصلاحيات، قاعدة البيانات) تحتاج تأكيداً إضافياً. كل تطبيق إصدار يمكن التراجع عنه فوراً.","Every proposal is first tested in an isolated copy against the full automated test suite (security tests included). It is applied only after it passes AND an admin approves; sensitive changes (accounts, permissions, database) need an extra confirmation. Every apply is a release you can roll back at once.");
+  $("#iGoalL").textContent=tt("اطلب من نموذج البرمجة تحسيناً (يصبح اقتراحاً يمر بالاختبار والموافقة)","Ask the code model for an improvement (becomes a proposal that still needs tests and approval)");$("#iFileL").textContent=tt("الملف","File");$("#iGenB").textContent=tt("اقترح","Propose");
+  $("#iPropH").textContent=tt("الاقتراحات","Proposals");$("#iRelH").textContent=tt("الإصدارات المطبّقة","Applied releases");$("#iErrH").textContent=tt("سجل الأخطاء","Error log");$("#iActH").textContent=tt("سجل النماذج والتطوير الذاتي والاختبارات","Models, self-development and test log");
+  const inst=rows.filter(r=>r.status=="installed"),run=rows.filter(r=>r.running);
+  const memBytes=Object.values(L.memory||{}).reduce((a,m)=>a+(m.totalBytes||0),0),vram=Object.values(L.memory||{}).reduce((a,m)=>a+(m.vramBytes||0),0);
+  const pend=IN.selfDev.proposals.filter(p=>/draft|testing|tested|approved/.test(p.status)).length;
+  $("#iKpi").replaceChildren(...[[tt("نماذج مثبتة","Installed models"),nf(inst.length)+" / "+nf(rows.length)],[tt("تعمل الآن","Running now"),run.length?run.map(r=>r.name).join("، "):tt("لا شيء","none")],[tt("مساحة النماذج","Model storage"),fb(L.storage.totalBytes)],[tt("RAM / GPU للنماذج","Model RAM / GPU"),fb(memBytes)+" / "+fb(vram)],[tt("عناصر الذاكرة · إعادة استخدام","Memory items · reuses"),nf(IN.memory.items)+" · "+nf(IN.memory.reuses)],[tt("عمليات العقل المركزي","AI Core runs"),nf(IN.runs.length)],[tt("اقتراحات مفتوحة","Open proposals"),nf(pend)]].map(([k,v])=>el("div",{class:"kpi"},el("small",{},k),el("b",{style:"font-size:18px"},v))));
+  const anyInternal=IN.models.some(m=>m.type=="internal"&&m.usable);
+  $("#iTruth").textContent=anyInternal?"":tt("تنبيه: لا يعمل أي نموذج داخلي على هذا الخادم الآن، لذلك لا يمكن للمنصة البناء دون مزوّد خارجي حتى يُنزَّل نموذج ويُشغَّل.","Note: no internal model is running on this server, so the platform cannot build without an external provider until a model is downloaded and started.");
+  // roles
+  tbl($("#iRolesT"),[tt("المهمة","Task"),tt("النموذج","Model"),tt("السبب","Why")],Object.entries(IN.roles).map(([r,c])=>el("tr",{},el("td",{},rn(r)),el("td",{dir:"ltr"},c.label||c.modelId||"—"),el("td",{class:"note"},c.reason))));
+  // settings form
+  const C=IN.core,R=IN.routing,LS=L.settings;const chk=(id,v,label)=>el("label",{class:"chk"},el("input",{type:"checkbox",id,...(v?{checked:""}:{})}),el("span",{},label));
+  const pool=[...new Map([...IN.models.map(m=>[m.id,m.label||m.id]),...inst.map(r=>["local-"+r.id,r.name+" "+r.quant])]).entries()];
+  $("#iSetF").replaceChildren(
+    chk("icEn",C.enabled,tt("تفعيل العقل المركزي لكل عمليات البناء","Use the AI Core for every build")),
+    chk("icAn",C.analysisStep,tt("تحليل المتطلبات بنموذج قبل البناء","Analyse requirements with a model first")),
+    chk("icUi",C.designStep,tt("خطوة تصميم مستقلة للتطبيقات الجديدة المعقدة","Separate design step for new complex apps")),
+    chk("icRv",C.reviewStep,tt("مراجعة آلية لكل نتيجة","Automatic review of every result")),
+    chk("icFx",C.autoFix,tt("إصلاح تلقائي عند وجود أخطاء","Auto-fix when the review finds errors")),
+    chk("icMem",C.useMemory,tt("البحث في الذاكرة قبل التنفيذ","Search memory before working")),
+    chk("icLn",C.learn,tt("حفظ الخبرات بعد كل عملية","Save experience after each build")),
+    chk("icDoc",C.docsStep,tt("كتابة دليل استخدام لكل تطبيق جديد","Write a user guide for each new app")),
+    chk("irPi",R.preferInternal,tt("النماذج الداخلية أولاً (الخيار الأساسي)","Internal models first (primary)")),
+    chk("irEx",R.externalEnabled,tt("السماح بالموصلات الخارجية كحل احتياطي","Allow external connectors as fallback")),
+    chk("ilNc",LS.allowNonCommercial,tt("السماح بنماذج تراخيصها لا تسمح بالاستخدام التجاري (غير موصى به)","Allow models whose license forbids commercial use (not recommended)")),
+    el("label",{},el("span",{},tt("عدد الإصدارات السابقة المحفوظة لكل نموذج","Previous versions kept per model")),el("input",{type:"number",id:"ilKeep",min:"0",max:"5",value:LS.keepPreviousVersions})),
+    el("p",{style:"margin:6px 0 0"},el("b",{},tt("تثبيت نموذج لمهمة (اختياري)","Pin a model to a task (optional)"))),
+    el("div",{style:"display:grid;grid-template-columns:1fr 1fr;gap:8px"},...Object.keys(IN.roles).map(r=>el("label",{},el("span",{},rn(r)),el("select",{"data-role":r},el("option",{value:""},tt("تلقائي","automatic")),...pool.map(([id,lb])=>{const o=el("option",{value:id},lb);if(C.roleModels&&C.roleModels[r]==id)o.selected=true;return o}))))),
+    el("button",{class:"btn pri"},t("save")));
+  // library
+  tbl($("#iLibT"),[tt("النموذج","Model"),tt("المهام","Tasks"),tt("الحالة","State"),tt("الإصدار والمصدر","Version & source"),tt("على القرص","On disk"),tt("الترخيص","License"),""],rows.map(r=>{
+    const d=r.download,pc=d&&d.total?Math.round(d.done/d.total*100):0,rec=r.record,sto=L.storage.perModel[r.id],mu=(L.memory||{})[r.id];
+    const acts=[];
+    if(r.status=="downloadable"&&!(d&&d.status=="downloading"))acts.push(armed("dl"+r.id,tt("تنزيل","Download"),tt("تأكيد تنزيل "+r.sizeGB+" GB","Confirm "+r.sizeGB+" GB"),()=>iPost("/api/admin/local/"+r.id+"/download",{confirm:true})));
+    if(r.status=="installed"){acts.push(r.running?iBtn(tt("إيقاف","Stop"),()=>iPost("/api/admin/local/"+r.id+"/stop")):iBtn(tt("تشغيل","Start"),()=>iPost("/api/admin/local/"+r.id+"/start"),"pri"));
+      acts.push(iBtn(tt("تحديث","Update"),()=>iPost("/api/admin/local/"+r.id+"/update")));
+      if(r.previousVersions.length)acts.push(iBtn(tt("رجوع للإصدار السابق","Roll back"),()=>iPost("/api/admin/local/"+r.id+"/rollback")));
+      acts.push(armed("rm"+r.id,tt("حذف","Delete"),tt("تأكيد حذف الملفات","Confirm delete files"),()=>iPost("/api/admin/local/"+r.id+"/remove",{confirm:true})))}
+    const up=r.update;
+    return el("tr",{},el("td",{},el("b",{},r.name),el("div",{class:"note",style:"margin:0"},r.quant+" · "+r.params+" · "+r.sizeGB+" GB")),
+      el("td",{},r.roles.slice(0,4).map(rn).join("، ")),
+      el("td",{},d&&d.status=="downloading"?el("div",{},tt("ينزّل","Downloading")+" "+pc+"%",el("div",{class:"bar"},el("i",{style:"width:"+pc+"%"}))):el("div",{},el("span",{class:"pill "+(r.status=="installed"||r.status=="remote"?"ok":r.status=="incompatible"?"bad":"")},t("st2")[r.status]),r.running?el("span",{class:"pill adm",style:"margin-inline-start:4px"},t("running")):null,mu?el("div",{class:"note",style:"margin:0"},"RAM "+fb(mu.totalBytes)+(mu.vramBytes?" · GPU "+fb(mu.vramBytes):"")):null,d&&d.status=="failed"?el("div",{class:"note",style:"color:var(--bad)"},d.error):null,r.blockers.length&&r.status!="incompatible"?el("div",{class:"note",dir:"ltr",style:"text-align:start"},r.blockers.join(" · ")):null)),
+      el("td",{dir:"ltr",style:"text-align:start"},rec?el("div",{},el("code",{},String(rec.version||"?").replace(/^sha256:/,"").slice(0,12)),r.previousVersions.length?" (+"+r.previousVersions.length+" prev)":"",up?el("div",{class:"note",style:"margin:0"},up.error?"update check: "+up.error:up.available?"update available":"up to date"):null,el("div",{class:"note",style:"margin:0;overflow-wrap:anywhere"},rec.source||"")):"—"),
+      el("td",{dir:"ltr"},sto?fb(sto.current)+(sto.previous?" + "+fb(sto.previous):""):"—"),
+      el("td",{},r.license.name+" ",el("span",{class:"pill "+(r.license.commercial?"ok":"bad")},r.license.commercial?tt("تجاري ✓","commercial ✓"):tt("غير تجاري","non-commercial"))),
+      el("td",{},el("div",{class:"acts",style:"padding:0"},...acts)))}));
+  // runs
+  tbl($("#iRunsT"),[tt("الوقت","When"),tt("الطلب","Request"),tt("الخطة: المهمة ← النموذج","Plan: task → model"),tt("المراجعة","Review"),tt("الذاكرة","Memory"),tt("المدة","Time")],IN.runs.map(r=>el("tr",{},el("td",{},fmtT(r.created)),el("td",{style:"max-width:260px"},r.request.slice(0,140)),
+    el("td",{},el("div",{style:"display:flex;flex-wrap:wrap;gap:4px"},...r.plan.map(p=>el("span",{class:"pill "+(p.status=="done"?"ok":/failed|issues/.test(p.status)?"bad":""),title:(p.reason||"")+(p.note?" · "+p.note:"")},rn(p.role)+(p.model?" ← "+p.model:"")+" · "+sn(p.status))))),
+    el("td",{},r.review?(r.review.ok?"✓ ":"✗ ")+Math.round(r.review.score*100)+"%"+(r.review.issues.length?" · "+r.review.issues.map(i=>i.code).join(", "):""):"—"),
+    el("td",{},nf((r.memoryHits||[]).length)),el("td",{dir:"ltr"},r.ms?Math.round(r.ms/1000)+" s":sn(r.status)))));
+  tbl($("#iPerfT"),[tt("المهمة","Task"),tt("النموذج","Model"),tt("مرات","Runs"),tt("النجاح","Success"),tt("الجودة","Score"),tt("متوسط الزمن","Avg time")],IN.perf.map(p=>el("tr",{},el("td",{},rn(p.role)),el("td",{dir:"ltr"},p.modelId),el("td",{},nf(p.runs)),el("td",{},Math.round(p.successRate*100)+"%"),el("td",{},Math.round(p.avgScore*100)+"%"),el("td",{dir:"ltr"},(p.avgMs/1000).toFixed(1)+" s"))));
+  renderMem();
+  // self-dev
+  const P=IN.selfDev.proposals;
+  tbl($("#iPropT"),[tt("الاقتراح","Proposal"),tt("المصدر","Source"),tt("الحالة","State"),tt("نتيجة الاختبار المعزول","Sandbox result"),""],P.map(p=>{
+    const res=p.result,acts=[iBtn(tt("عرض التغيير","View change"),()=>showDiff(p.id))];
+    if(/draft|failed|stale|tested/.test(p.status)&&!IN.selfDev.testing.length)acts.push(iBtn(tt("اختبار معزول","Sandbox test"),()=>iPost("/api/admin/selfdev/proposals/"+p.id+"/test"),p.status=="draft"?"pri":""));
+    if(p.status=="tested")acts.push(p.sensitive?armed("ap"+p.id,tt("اعتماد (حساس)","Approve (sensitive)"),tt("تأكيد: "+p.sensitiveReasons.join("، "),"Confirm: "+p.sensitiveReasons.join(", ")),()=>iPost("/api/admin/selfdev/proposals/"+p.id+"/approve",{confirmSensitive:true})):iBtn(tt("اعتماد","Approve"),()=>iPost("/api/admin/selfdev/proposals/"+p.id+"/approve"),"pri"));
+    if(p.status=="approved")acts.push(armed("apl"+p.id,tt("تطبيق على المنصة","Apply to platform"),tt("تأكيد التطبيق","Confirm apply"),()=>iPost("/api/admin/selfdev/proposals/"+p.id+"/apply",{confirm:true}).then(r=>r&&toast(r.needsRestart?tt("طُبّق. يلزم إعادة تشغيل الخادم ليعمل الكود الجديد.","Applied. Restart the server to load the new code."):tt("طُبّق ويعمل فوراً.","Applied; active now.")))));
+    if(!/applied|rejected|testing|rolled_back/.test(p.status))acts.push(iBtn(tt("رفض","Reject"),()=>iPost("/api/admin/selfdev/proposals/"+p.id+"/reject")));
+    return el("tr",{},el("td",{},el("b",{},p.title),el("div",{class:"note",style:"margin:0"},p.changes.map(c=>c.path).join(", ")),p.sensitive?el("div",{class:"note",style:"margin:0;color:var(--bad)"},tt("حساس: ","Sensitive: ")+p.sensitiveReasons.join("، ")):null),
+      el("td",{dir:"ltr"},p.source),el("td",{},pillFor(p.status)),
+      el("td",{},res&&res.candidate?el("div",{},tt("الحالي: ","Current: ")+res.baseline.pass+"/"+res.baseline.tests+" · "+tt("المقترح: ","Proposed: ")+res.candidate.pass+"/"+res.candidate.tests+(res.newFailures.length?el("div",{class:"note",style:"color:var(--bad);margin:0"},res.newFailures.slice(0,3).join(" · ")):"")):res&&res.error?el("span",{class:"note"},res.error):"—"),
+      el("td",{},el("div",{class:"acts",style:"padding:0"},...acts)))}));
+  tbl($("#iRelT"),[tt("الإصدار","Release"),tt("الملفات","Files"),tt("الوقت","When"),""],IN.selfDev.releases.map(r=>el("tr",{},el("td",{dir:"ltr"},r.id),el("td",{dir:"ltr"},r.files.join(", ")),el("td",{},fmtT(r.created)),
+    el("td",{},r.rolledBack?pillFor("rolled_back"):armed("rb"+r.id,tt("تراجع فوري","Roll back now"),tt("تأكيد التراجع","Confirm rollback"),()=>iPost("/api/admin/selfdev/releases/"+r.id+"/rollback").then(x=>x&&toast(x.needsRestart?tt("تم التراجع. أعد تشغيل الخادم.","Rolled back. Restart the server."):tt("تم التراجع.","Rolled back."))))))));
+  tbl($("#iErrT"),[tt("الوقت","When"),tt("النوع","Kind"),tt("الرسالة","Message")],(IN.errors||[]).map(e=>el("tr",{},el("td",{},fmtT(e.at)),el("td",{dir:"ltr"},e.kind),el("td",{style:"max-width:340px"},String(e.message||"").slice(0,200)))));
+  tbl($("#iActT"),[tt("الوقت","When"),tt("الحدث","Event"),tt("التفاصيل","Details")],(IN.activity||[]).map(e=>el("tr",{},el("td",{},fmtT(e.at||e.ts||e.created)),el("td",{dir:"ltr"},e.event),el("td",{dir:"ltr",style:"max-width:360px;text-align:start;overflow-wrap:anywhere"},String(e.detail||"").slice(0,240)))))}
+function renderMem(){const rows=iMemRows||[];
+  tbl($("#iMemT"),[tt("النوع","Kind"),tt("العنوان","Title"),tt("استخدام","Uses"),""],rows.map(m=>el("tr",{},el("td",{},m.kind),el("td",{style:"max-width:240px"},m.title,m.shared?el("span",{class:"pill ok",style:"margin-inline-start:4px"},tt("مشترك","shared")):null),el("td",{},nf(m.uses)),
+    el("td",{},el("div",{class:"acts",style:"padding:0"},iBtn(m.shared?tt("خاص","Make private"):tt("مشاركة مع الجميع","Share"),async()=>{await api("/api/admin/intel/memory/"+m.id+"/"+(m.shared?"unshare":"share"),{method:"POST",body:"{}"});iMem()}),
+      armed("md"+m.id,tt("حذف","Delete"),tt("تأكيد","Confirm"),async()=>{await api("/api/admin/intel/memory/"+m.id+"/delete",{method:"POST",body:"{}"});iMem()}))))))}
+async function iMem(){const q=$("#iMemQ").value.trim(),k=$("#iMemK").value;try{iMemRows=await api("/api/admin/intel/memory?"+new URLSearchParams({...(q?{q}:{}),...(k?{kind:k}:{})}))}catch(e){return}renderMem()}
+async function showDiff(id){let p;try{p=await api("/api/admin/selfdev/proposals/"+id)}catch(e){return toast(e.message)}
+  $("#iDiff").replaceChildren(el("h3",{},p.title),el("p",{class:"note"},p.rationale),...p.diff.map(d=>el("details",{open:""},el("summary",{dir:"ltr"},d.file),el("div",{style:"display:grid;grid-template-columns:1fr 1fr;gap:8px"},el("pre",{dir:"ltr",style:"max-height:300px;overflow:auto;background:var(--bg);padding:8px;font-size:12px"},(d.before||"(new file)").slice(0,20000)),el("pre",{dir:"ltr",style:"max-height:300px;overflow:auto;background:var(--tint);padding:8px;font-size:12px"},(d.after==null?"(deleted)":d.after).slice(0,20000))))));$("#iDiff").scrollIntoView({behavior:"smooth"})}
+$("#iUpd").onclick=async()=>{toast(tt("جارٍ الفحص…","Checking…"));const r=await iPost("/api/admin/local/check-updates");if(r)toast(Object.keys(r).length?Object.entries(r).map(([k,v])=>k+": "+(v.error?"error":v.available?"update":"current")).join(" · "):tt("لا نماذج مثبتة","No installed models"))};
+$("#iMemF").addEventListener("submit",e=>{e.preventDefault();iMem()});
+$("#iSdAn").onclick=async()=>{let a;try{a=await api("/api/admin/selfdev/analyze",{method:"POST",body:"{}"})}catch(e){return toast(e.message)}
+  $("#iSdFind").replaceChildren(el("p",{class:"note"},tt("حُللت آخر "+a.reviewedBuilds+" عملية بناء مراجَعة.","Analysed the last "+a.reviewedBuilds+" reviewed builds.")),a.findings.length?el("ul",{},...a.findings.map(f=>el("li",{},el("b",{},f.title)," — ",f.detail," ",f.proposal?iBtn(tt("أنشئ اقتراحاً","Create proposal"),async()=>{try{await api("/api/admin/selfdev/proposals",{method:"POST",body:JSON.stringify({findingId:f.id})});toast(tt("أُنشئ الاقتراح. اختبره في البيئة المعزولة.","Proposal created. Test it in the sandbox."));loadIntel()}catch(e){toast(e.message)}},"pri"):null))):el("p",{},tt("لا نقاط ضعف واضحة بعد (تحتاج عمليات بناء أكثر).","No clear weak points yet (needs more builds).")))};
+$("#iSdGen").addEventListener("submit",async e=>{e.preventDefault();toast(tt("يطلب من نموذج البرمجة…","Asking the code model…"));try{await api("/api/admin/selfdev/proposals",{method:"POST",body:JSON.stringify({goal:$("#iGoal").value,file:$("#iFile").value})});toast(tt("أُنشئ اقتراح. اختبره في البيئة المعزولة.","Proposal created; test it in the sandbox."));loadIntel()}catch(err){toast(err.message)}});
+$("#iSetF").addEventListener("submit",async e=>{e.preventDefault();const v=id=>$("#"+id).checked;const roleModels={};document.querySelectorAll("#iSetF select[data-role]").forEach(s=>{if(s.value)roleModels[s.dataset.role]=s.value});
+  try{await api("/api/admin/intel/settings",{method:"PUT",body:JSON.stringify({core:{enabled:v("icEn"),analysisStep:v("icAn"),designStep:v("icUi"),reviewStep:v("icRv"),autoFix:v("icFx"),useMemory:v("icMem"),learn:v("icLn"),docsStep:v("icDoc"),roleModels},routing:{preferInternal:v("irPi"),externalEnabled:v("irEx")},library:{allowNonCommercial:v("ilNc"),keepPreviousVersions:+$("#ilKeep").value}})});toast(t("saved"));loadIntel()}catch(err){toast(err.message)}});
+
+applyLang();load().then(()=>{const h=location.hash.slice(1);showTab(document.querySelector('#tabs button[data-t="'+h+'"]')?h:"models");iMem()});
+addEventListener("hashchange",()=>{const h=location.hash.slice(1);if(document.querySelector('#tabs button[data-t="'+h+'"]'))showTab(h)});
+setInterval(()=>{if(!$("#app").hidden&&!document.hidden&&tab=="models")load()},5000);
+}
+</script>
+</body>
+</html>

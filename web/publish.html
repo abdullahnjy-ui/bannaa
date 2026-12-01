@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Bannaa Publish · مركز النشر</title>
+<style>
+:root{--bg:#fff;--soft:#f6f7f9;--ink:#15171a;--mute:#5d6470;--line:#e3e6ea;--acc:#2f5bea;--tint:#eef2fe;--ok:#1a7f37;--okbg:#e9f6ec;--bad:#c62828;--badbg:#fdecec;--warn:#9a6700;--warnbg:#fff6dd;--r:14px}
+*{box-sizing:border-box}body{margin:0;font:15px/1.6 system-ui,-apple-system,"Segoe UI",Tahoma,sans-serif;background:var(--soft);color:var(--ink)}
+header{display:flex;align-items:center;gap:12px;padding:14px max(3vw,16px);background:var(--bg);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:2}
+header h1{font-size:18px;margin:0;flex:1}header h1 small{color:var(--mute);font-weight:400;margin-inline-start:6px}
+main{max-width:1100px;margin:0 auto;padding:18px max(3vw,16px) 60px;display:grid;gap:18px}
+.panel{background:var(--bg);border:1px solid var(--line);border-radius:var(--r);padding:16px 18px}
+h2{font-size:16px;margin:0 0 12px}h3{font-size:14px;margin:12px 0 6px;color:var(--mute)}
+.btn{min-height:36px;padding:0 14px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font:inherit;cursor:pointer}
+.btn.pri{background:var(--acc);border-color:var(--acc);color:#fff}.btn.danger{color:var(--bad)}.btn.armed{background:var(--bad);border-color:var(--bad);color:#fff}
+.btn:disabled{opacity:.5;cursor:default}
+input,select{min-height:36px;border:1px solid var(--line);border-radius:10px;padding:0 10px;font:inherit;background:var(--bg);color:var(--ink)}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.pill{display:inline-block;padding:1px 10px;border-radius:99px;font-size:13px;background:var(--soft);color:var(--mute)}
+.pill.ok{background:var(--okbg);color:var(--ok)}.pill.bad{background:var(--badbg);color:var(--bad)}.pill.warn{background:var(--warnbg);color:var(--warn)}
+.url{direction:ltr;font-family:ui-monospace,monospace;color:var(--acc);overflow-wrap:anywhere}
+.note{color:var(--mute);font-size:13px;margin:4px 0}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px}
+.kpi{background:var(--bg);border:1px solid var(--line);border-radius:var(--r);padding:12px 14px}.kpi small{color:var(--mute);display:block}.kpi b{font-size:20px;direction:ltr;unicode-bidi:isolate;display:block;text-align:end}
+.bar{height:6px;background:var(--soft);border-radius:9px;overflow:hidden;margin-top:6px}.bar i{display:block;height:100%;background:var(--acc)}
+.site{display:grid;gap:10px}.site+.site{border-top:1px solid var(--line);padding-top:16px;margin-top:16px}
+table{width:100%;border-collapse:collapse;font-size:14px}th,td{text-align:start;padding:7px 8px;border-bottom:1px solid var(--line);vertical-align:top}th{color:var(--mute);font-weight:500}
+.scroll{overflow-x:auto}
+.dns{direction:ltr;text-align:left;font:12px/1.7 ui-monospace,monospace;background:var(--soft);border-radius:10px;padding:8px 10px;overflow-x:auto;white-space:pre}
+.msg{border-radius:10px;padding:10px 12px;background:var(--badbg);color:var(--bad)}.msg.ok{background:var(--okbg);color:var(--ok)}
+#gate{text-align:center;padding:60px 16px}
+</style>
+</head>
+<body>
+<header><h1>Bannaa Publish <small id="hSub"></small></h1><a class="btn" href="/editor" id="toEd"></a><button class="btn" id="langB" type="button"></button></header>
+<div id="gate" hidden><p id="gateT"></p><a class="btn pri" href="/editor" id="gateB"></a></div>
+<main id="app" hidden>
+  <section class="kpis" id="kpis"></section>
+  <div id="flash"></div>
+  <div class="panel"><h2 id="sitesH"></h2><div id="sites"></div></div>
+  <div class="panel"><h2 id="unpH"></h2><p class="note" id="unpN"></p><div id="unp"></div></div>
+  <div class="panel"><h2 id="logH"></h2><div class="scroll"><table id="log"></table></div></div>
+  <p class="note" id="isoN"></p>
+</main>
+<script>
+"use strict";
+const $=s=>document.querySelector(s);
+const el=(tag,props={},...kids)=>{const e=document.createElement(tag);for(const[k,v]of Object.entries(props)){if(k=="class")e.className=v;else if(k.startsWith("on"))e.addEventListener(k.slice(2),v);else if(v!=null&&v!==false)e.setAttribute(k,v===true?"":v)}for(const c of kids.flat())if(c!=null&&c!==false)e.append(c instanceof Node?c:document.createTextNode(String(c)));return e};
+let lang=(()=>{try{return localStorage.getItem("bannaa-pub-lang")||"ar"}catch(e){return "ar"}})();
+const T={
+ar:{sub:"مركز النشر",toEd:"المحرر",lang:"English",gate:"سجّل الدخول من المنصة أولاً، ثم افتح مركز النشر.",gateB:"تسجيل الدخول",sitesH:"تطبيقاتي المنشورة",unpH:"مشاريع جاهزة للنشر",unpN:"تُفحص كل نسخة قبل نشرها. لا يُنشر تطبيق فيه أخطاء تعطّله بعد النشر.",logH:"سجل عمليات النشر والأخطاء",
+ iso:"كل تطبيق منشور يعمل على نطاق منفصل عن المنصة، في وضع معزول: لا يصل إلى حسابك ولا إلى بيانات المنصة أو المستخدمين الآخرين، ولا يستطيع الاتصال بأي خادم. شهادات HTTPS تصدر تلقائياً.",
+ kSites:"تطبيقات منشورة",kRun:"تعمل الآن",kStore:"المساحة المستخدمة",kDom:"النطاقات الخاصة",none:"لا شيء بعد.",
+ run:"يعمل",stop:"متوقف",susp:"موقوف من الإدارة",live:"التحقق من التشغيل",liveOk:"يعمل ويعرض الإصدار المنشور",liveBad:"مشكلة: ",liveNA:"لم يُتحقق",check:"تحقق الآن",
+ rev:(r,v)=>"المراجعة "+r+" · من الإصدار "+v,upd:v=>"تحديث النشر إلى الإصدار "+v,updNo:"آخر إصدار منشور",stopB:"إيقاف النشر",startB:"إعادة التشغيل",del:"حذف النشر",delC:"تأكيد الحذف (المشروع يبقى)",
+ vers:"الإصدارات المنشورة",cRev:"المراجعة",cVer:"إصدار المشروع",cAt:"التاريخ",cChk:"الفحص",cur:"الحالي",back:"الرجوع لهذه",
+ doms:"النطاقات الخاصة",domPh:"shop.example.com",addD:"ربط نطاق",verify:"تحقق",remove:"إزالة",verified:"مفعّل مع HTTPS",pending:"بانتظار DNS",dnsSteps:"أضف هذين السجلين عند مسجّل النطاق ثم اضغط «تحقق». تصدر شهادة HTTPS تلقائياً عند أول زيارة بعد التفعيل.",
+ traffic:n=>n+" زيارة منذ آخر تشغيل لخادم الاستضافة",slug:"العنوان",pub:"افحص وانشر",pubV:v=>"الإصدار "+v,blocked:"لا يمكن النشر قبل إصلاح:",fixHint:"افتح المشروع في المحرر واستخدم «أصلح» أو اطلب التعديل، ثم انشر.",warns:"ملاحظات:",
+ cWhen:"الوقت",cAct:"العملية",cApp:"التطبيق",cRes:"النتيجة",cDet:"التفاصيل",ok:"نجح",fail:"فشل",
+ acts:{publish:"نشر",update:"تحديث",rollback:"رجوع لإصدار",stop:"إيقاف",start:"تشغيل",suspend:"إيقاف إداري",resume:"رفع الإيقاف",delete:"حذف",domain_add:"ربط نطاق",domain_remove:"إزالة نطاق",domain_verify:"تحقق نطاق",check:"تحقق تشغيل"},
+ noPerm:"حسابك لا يملك صلاحية النشر. اطلبها من المدير.",done:"تم.",reqs:"طلب"},
+en:{sub:"Publish Center",toEd:"Editor",lang:"العربية",gate:"Sign in on the platform first, then open the Publish Center.",gateB:"Sign in",sitesH:"My published apps",unpH:"Projects ready to publish",unpN:"Every version is checked before publishing. An app with errors that would break once published is not published.",logH:"Publish and error log",
+ iso:"Every published app runs on a domain separate from the platform, sandboxed: it cannot reach your account, the platform's data or other users, and cannot connect to any server. HTTPS certificates are issued automatically.",
+ kSites:"Published apps",kRun:"Running now",kStore:"Storage used",kDom:"Custom domains",none:"Nothing yet.",
+ run:"running",stop:"stopped",susp:"suspended by admin",live:"Live check",liveOk:"running and serving the published version",liveBad:"Problem: ",liveNA:"not checked",check:"Check now",
+ rev:(r,v)=>"revision "+r+" · from version "+v,upd:v=>"Update to version "+v,updNo:"Latest version is published",stopB:"Stop",startB:"Start again",del:"Delete",delC:"Confirm delete (project is kept)",
+ vers:"Published versions",cRev:"Revision",cVer:"Project version",cAt:"Date",cChk:"Checks",cur:"current",back:"Roll back to this",
+ doms:"Custom domains",domPh:"shop.example.com",addD:"Connect domain",verify:"Verify",remove:"Remove",verified:"active with HTTPS",pending:"waiting for DNS",dnsSteps:"Add these two records at your domain registrar, then press Verify. The HTTPS certificate is issued automatically on the first visit.",
+ traffic:n=>n+" visits since the app host started",slug:"Address",pub:"Check & publish",pubV:v=>"version "+v,blocked:"Cannot publish until fixed:",fixHint:"Open the project in the editor and use Fix or ask for the change, then publish.",warns:"Notes:",
+ cWhen:"When",cAct:"Action",cApp:"App",cRes:"Result",cDet:"Details",ok:"ok",fail:"failed",
+ acts:{publish:"publish",update:"update",rollback:"rollback",stop:"stop",start:"start",suspend:"suspend",resume:"resume",delete:"delete",domain_add:"add domain",domain_remove:"remove domain",domain_verify:"verify domain",check:"live check"},
+ noPerm:"Your account may not publish apps. Ask an administrator.",done:"Done.",reqs:"requests"}};
+const t=k=>T[lang][k];
+const fb=b=>b>=1048576?(b/1048576).toFixed(1)+" MB":Math.ceil((b||0)/1024)+" KB";
+const fd=x=>new Date(x).toLocaleString(lang=="ar"?"ar-SA":"en-GB",{dateStyle:"short",timeStyle:"short"});
+async function api(p,opt={}){const r=await fetch(p,{method:opt.method||"GET",headers:{"content-type":"application/json",...(opt.method&&opt.method!="GET"?{"x-bannaa":"1"}:{})},body:opt.body?JSON.stringify(opt.body):undefined,credentials:"same-origin"});
+  const d=await r.json().catch(()=>({}));if(!r.ok){const e=new Error(d.error||("HTTP "+r.status));e.status=r.status;e.data=d;throw e}return d}
+let S=null,arm={},flash=null,timer=null;
+function applyLang(){document.documentElement.lang=lang;document.documentElement.dir=lang=="ar"?"rtl":"ltr";
+  for(const[id,k]of[["hSub","sub"],["toEd","toEd"],["langB","lang"],["gateT","gate"],["gateB","gateB"],["sitesH","sitesH"],["unpH","unpH"],["unpN","unpN"],["logH","logH"],["isoN","iso"]])$("#"+id).textContent=t(k)}
+$("#langB").onclick=()=>{lang=lang=="ar"?"en":"ar";try{localStorage.setItem("bannaa-pub-lang",lang)}catch(e){}applyLang();render()};
+async function load(){try{S=await api("/api/publish")}catch(e){if(e.status==401){$("#gate").hidden=false;$("#app").hidden=true;return}flash={text:e.message};render();return}
+  $("#gate").hidden=true;$("#app").hidden=false;render();clearTimeout(timer);timer=setTimeout(load,15000)}
+const act=(fn,ok)=>async()=>{try{await fn();flash=ok?{text:ok,ok:true}:null}catch(e){flash={text:e.message,blockers:e.data&&e.data.blockers}}await load()};
+const armed=(key,label,confirmLabel,fn)=>el("button",{class:"btn danger"+(arm[key]>Date.now()?" armed":""),type:"button",onclick:()=>{if(!(arm[key]>Date.now())){arm[key]=Date.now()+5000;render();setTimeout(render,5100);return}arm[key]=0;fn()}},arm[key]>Date.now()?confirmLabel:label);
+function stPill(s){return el("span",{class:"pill "+(s=="running"?"ok":s=="stopped"?"warn":"bad")},s=="running"?t("run"):s=="stopped"?t("stop"):t("susp"))}
+function liveLine(h,id){return el("div",{class:"row"},el("small",{style:"color:"+(!h||h.ok==null?"var(--mute)":h.ok?"var(--ok)":"var(--bad)")},t("live")+": "+(!h||h.ok==null?t("liveNA"):h.ok?t("liveOk"):t("liveBad")+h.detail)+(h?" · "+fd(h.at):"")),
+  el("button",{class:"btn",type:"button",style:"min-height:28px;font-size:13px",onclick:act(()=>api("/api/publish/"+id+"/check",{method:"POST",body:{}}))},t("check")))}
+function render(){if(!S)return;
+  const sites=S.sites,run=sites.filter(s=>s.status=="running").length,doms=sites.reduce((a,s)=>a+s.domains.length,0),q=S.quota,u=S.usage;
+  $("#kpis").replaceChildren(
+    el("div",{class:"kpi"},el("small",{},t("kSites")),el("b",{},sites.length+" / "+q.maxSites)),
+    el("div",{class:"kpi"},el("small",{},t("kRun")),el("b",{},run)),
+    el("div",{class:"kpi"},el("small",{},t("kStore")),el("b",{},fb(u.total)+" / "+q.storageMB+" MB"),el("div",{class:"bar"},el("i",{style:"width:"+Math.min(100,Math.round(u.total/(q.storageMB*1048576)*100))+"%"}))),
+    el("div",{class:"kpi"},el("small",{},t("kDom")),el("b",{},doms+" / "+q.maxDomains)));
+  $("#flash").replaceChildren(...(flash?[el("div",{class:"msg"+(flash.ok?" ok":"")},flash.text,flash.blockers?el("ul",{},...flash.blockers.map(b=>el("li",{},b.message))):null,flash.blockers?el("div",{},t("fixHint")):null)]:[]));
+  if(!S.canPublish)$("#flash").append(el("div",{class:"msg"},t("noPerm")));
+  // published apps
+  $("#sites").replaceChildren(...(sites.length?sites.map(s=>{
+    const dIn=el("input",{placeholder:t("domPh"),dir:"ltr"});
+    return el("div",{class:"site"},
+      el("div",{class:"row"},el("b",{style:"font-size:16px"},s.projectName),stPill(s.status),el("small",{class:"note"},t("rev")(s.rev,s.projectVersion)),s.traffic?el("small",{class:"note"},t("traffic")(s.traffic.requests)):null),
+      el("a",{class:"url",href:s.url,target:"_blank",rel:"noopener"},s.url),
+      ...s.domains.filter(d=>d.verified).map(d=>el("a",{class:"url",href:"https://"+d.domain,target:"_blank",rel:"noopener"},"https://"+d.domain)),
+      liveLine(s.health,s.id),
+      s.suspendedReason?el("div",{class:"msg"},s.suspendedReason):null,
+      el("div",{class:"row"},
+        el("button",{class:"btn pri",type:"button",disabled:!s.updateAvailable||s.status=="suspended",onclick:act(()=>api("/api/publish/"+s.id+"/update",{method:"POST",body:{}}),t("done"))},s.updateAvailable?t("upd")(s.latestProjectVersion):t("updNo")),
+        s.status=="running"?el("button",{class:"btn",type:"button",onclick:act(()=>api("/api/publish/"+s.id+"/stop",{method:"POST",body:{}}))},t("stopB")):s.status=="stopped"?el("button",{class:"btn",type:"button",onclick:act(()=>api("/api/publish/"+s.id+"/start",{method:"POST",body:{}}))},t("startB")):null,
+        s.status!="suspended"?armed("del"+s.id,t("del"),t("delC"),act(()=>api("/api/publish/"+s.id+"/delete",{method:"POST",body:{confirm:true}}),t("done"))):null),
+      el("h3",{},t("vers")),
+      el("div",{class:"scroll"},el("table",{},el("tr",{},...[t("cRev"),t("cVer"),t("cAt"),t("cChk"),""].map(h=>el("th",{},h))),
+        ...s.revisions.map(r=>el("tr",{},el("td",{},r.rev),el("td",{},r.project_version),el("td",{},fd(r.at)),el("td",{},r.check?el("span",{class:"pill "+(r.check.errors?"bad":"ok")},Math.round(r.check.score*100)+"%"):"—"),
+          el("td",{},r.live?el("span",{class:"pill ok"},t("cur")):el("button",{class:"btn",type:"button",disabled:s.status=="suspended",onclick:act(()=>api("/api/publish/"+s.id+"/rollback",{method:"POST",body:{rev:r.rev}}),t("done"))},t("back"))))))),
+      el("h3",{},t("doms")),
+      ...s.domains.map(d=>el("div",{style:"display:grid;gap:6px;border:1px solid var(--line);border-radius:12px;padding:10px"},
+        el("div",{class:"row"},el("b",{class:"url",style:"color:var(--ink)"},d.domain),el("span",{class:"pill "+(d.verified?"ok":"warn")},d.verified?t("verified"):t("pending"))),
+        d.verified?null:el("small",{class:"note"},t("dnsSteps")),
+        d.verified?null:el("div",{class:"dns"},"TXT    "+d.txtName+"  →  "+d.txtValue+"\n"+"CNAME  "+d.domain+"  →  "+s.dnsTarget.cname+(s.dnsTarget.ipv4.length?"\n(or) A  "+d.domain+"  →  "+s.dnsTarget.ipv4.join(", "):"")),
+        d.lastError&&!d.verified?el("small",{style:"color:var(--bad)",dir:"ltr"},d.lastError):null,
+        el("div",{class:"row"},d.verified?null:el("button",{class:"btn",type:"button",onclick:act(()=>api("/api/publish/"+s.id+"/domain_verify",{method:"POST",body:{domain:d.domain}}))},t("verify")),
+          el("button",{class:"btn danger",type:"button",onclick:act(()=>api("/api/publish/"+s.id+"/domain_remove",{method:"POST",body:{domain:d.domain}}))},t("remove"))))),
+      el("div",{class:"row"},dIn,el("button",{class:"btn",type:"button",onclick:()=>act(()=>api("/api/publish/"+s.id+"/domain_add",{method:"POST",body:{domain:dIn.value.trim()}}))()},t("addD"))))}):[el("p",{class:"note"},t("none"))]));
+  // unpublished projects
+  $("#unp").replaceChildren(...(S.unpublished.length?S.unpublished.map(p=>{
+    const base=(p.name||"").toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"").slice(0,30);
+    const inp=el("input",{value:(base.length>=3?base:"app")+"-"+p.id.slice(-4).toLowerCase().replace(/[^a-z0-9]/g,"x"),dir:"ltr",maxlength:"40","aria-label":t("slug")});
+    const prev=el("span",{class:"url"});const up=()=>prev.textContent=(S.scheme||"https")+"://"+inp.value.trim().toLowerCase()+"."+S.appsDomain;inp.oninput=up;up();
+    return el("div",{class:"row",style:"padding:8px 0;border-bottom:1px solid var(--line)"},el("b",{},p.name),el("small",{class:"note"},t("pubV")(p.cur)),inp,prev,
+      el("button",{class:"btn pri",type:"button",disabled:!S.canPublish,onclick:act(()=>api("/api/publish",{method:"POST",body:{projectId:p.id,slug:inp.value.trim().toLowerCase()}}),t("done"))},t("pub")))}):[el("p",{class:"note"},t("none"))]));
+  // log
+  const names=Object.fromEntries(sites.map(s=>[s.id,s.slug]));
+  $("#log").replaceChildren(el("tr",{},...[t("cWhen"),t("cAct"),t("cApp"),t("cRes"),t("cDet")].map(h=>el("th",{},h))),
+    ...S.log.map(l=>el("tr",{},el("td",{},fd(l.at)),el("td",{},t("acts")[l.action]||l.action),el("td",{dir:"ltr"},names[l.siteId]||l.projectId||"—"),
+      el("td",{},el("span",{class:"pill "+(l.ok?"ok":"bad")},l.ok?t("ok"):t("fail"))),el("td",{style:"max-width:420px;overflow-wrap:anywhere"},(l.rev?"rev "+l.rev+" · ":"")+(l.message||"")))))}
+applyLang();load();
+</script>
+</body>
+</html>
