@@ -7,6 +7,7 @@
 // offered back to that user. An administrator can mark an item "shared" so all
 // users benefit from it.
 'use strict';
+const { ownerColumnToUserId } = require('./dbutil');
 const crypto = require('node:crypto');
 
 const KINDS = ['template', 'component', 'fix', 'settings', 'test'];
@@ -53,12 +54,13 @@ function extractComponents(html, max = 6) {
 class Memory {
   constructor({ db }) {
     this.db = db;
+    ownerColumnToUserId(db, ['memory_items']);
     db.exec(`
       CREATE TABLE IF NOT EXISTS memory_items (
         id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, title TEXT NOT NULL, tags TEXT NOT NULL DEFAULT '',
-        content TEXT NOT NULL, meta TEXT NOT NULL DEFAULT '{}', owner_id TEXT, project_id TEXT, shared INTEGER NOT NULL DEFAULT 0,
+        content TEXT NOT NULL, meta TEXT NOT NULL DEFAULT '{}', user_id TEXT, project_id TEXT, shared INTEGER NOT NULL DEFAULT 0,
         uses INTEGER NOT NULL DEFAULT 0, score REAL, created INTEGER NOT NULL, last_used INTEGER, hash TEXT NOT NULL UNIQUE);
-      CREATE INDEX IF NOT EXISTS memory_owner ON memory_items(owner_id, kind);
+      CREATE INDEX IF NOT EXISTS memory_owner ON memory_items(user_id, kind);
       CREATE VIRTUAL TABLE IF NOT EXISTS memory_fts USING fts5(title, tags, body, tokenize='unicode61 remove_diacritics 2');
       CREATE TABLE IF NOT EXISTS model_perf (
         role TEXT NOT NULL, model_id TEXT NOT NULL, runs INTEGER NOT NULL DEFAULT 0, ok INTEGER NOT NULL DEFAULT 0,
@@ -74,7 +76,7 @@ class Memory {
     const hash = crypto.createHash('sha256').update(`${kind}\0${ownerId || ''}\0${content}`).digest('hex');
     const old = this.db.prepare('SELECT id FROM memory_items WHERE hash=?').get(hash);
     if (old) { this.db.prepare('UPDATE memory_items SET uses=uses+1, last_used=? WHERE id=?').run(Date.now(), old.id); return old.id; }
-    const r = this.db.prepare('INSERT INTO memory_items(kind,title,tags,content,meta,owner_id,project_id,shared,score,created,hash) VALUES(?,?,?,?,?,?,?,?,?,?,?)')
+    const r = this.db.prepare('INSERT INTO memory_items(kind,title,tags,content,meta,user_id,project_id,shared,score,created,hash) VALUES(?,?,?,?,?,?,?,?,?,?,?)')
       .run(kind, String(title).slice(0, 200), String(tags).slice(0, 500), content.slice(0, 300000), JSON.stringify(meta), ownerId, projectId, shared ? 1 : 0, score, Date.now(), hash);
     const id = Number(r.lastInsertRowid);
     const body = normalize(`${searchText} ${kind === 'template' || kind === 'component' ? content.replace(/<style[\s\S]*?<\/style>|<script[\s\S]*?<\/script>/gi, ' ') : content}`).slice(0, 20000);
@@ -87,7 +89,7 @@ class Memory {
     const q = ftsQuery(text);
     if (!q) return [];
     const kindSql = kinds && kinds.length ? `AND m.kind IN (${kinds.map(() => '?').join(',')})` : '';
-    const scope = admin ? '' : 'AND (m.shared=1 OR m.owner_id IS ?)';
+    const scope = admin ? '' : 'AND (m.shared=1 OR m.user_id IS ?)';
     const rows = this.db.prepare(`SELECT m.*, bm25(memory_fts, 4.0, 2.0, 1.0) AS rank FROM memory_fts JOIN memory_items m ON m.id = memory_fts.rowid
       WHERE memory_fts MATCH ? ${kindSql} ${scope} ORDER BY rank LIMIT ?`)
       .all(q, ...(kinds || []), ...(admin ? [] : [ownerId]), limit);
@@ -96,7 +98,7 @@ class Memory {
 
   markUsed(ids) { const st = this.db.prepare('UPDATE memory_items SET uses=uses+1, last_used=? WHERE id=?'); for (const id of ids) st.run(Date.now(), id); }
   get(id) { const r = this.db.prepare('SELECT * FROM memory_items WHERE id=?').get(id); return r ? { ...this.view(r), content: r.content } : null; }
-  view(r) { return { id: r.id, kind: r.kind, title: r.title, tags: r.tags, meta: JSON.parse(r.meta || '{}'), ownerId: r.owner_id, projectId: r.project_id, shared: !!r.shared, uses: r.uses, score: r.score, created: r.created, lastUsed: r.last_used, size: (r.content || '').length, content: r.content }; }
+  view(r) { return { id: r.id, kind: r.kind, title: r.title, tags: r.tags, meta: JSON.parse(r.meta || '{}'), ownerId: r.user_id, projectId: r.project_id, shared: !!r.shared, uses: r.uses, score: r.score, created: r.created, lastUsed: r.last_used, size: (r.content || '').length, content: r.content }; }
   list({ kind = null, limit = 100 } = {}) {
     const rows = kind ? this.db.prepare('SELECT * FROM memory_items WHERE kind=? ORDER BY id DESC LIMIT ?').all(kind, limit) : this.db.prepare('SELECT * FROM memory_items ORDER BY id DESC LIMIT ?').all(limit);
     return rows.map((r) => { const v = this.view(r); v.content = v.content.slice(0, 400); return v; });

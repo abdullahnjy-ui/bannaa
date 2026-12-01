@@ -11,7 +11,7 @@
 | email | البريد (فريد، بأحرف صغيرة) |
 | name | الاسم |
 | pass | كلمة المرور مشفّرة بـ scrypt (لا تُخزَّن كما هي أبداً) |
-| role | `user` مستخدم عادي، `admin` مدير عام |
+| role | `subscriber` مشترك (الافتراضي لكل تسجيل جديد) أو `admin` مدير — لا قيمة غيرهما، والقاعدة نفسها ترفض غيرهما |
 | status | `active` فعّال، `disabled` موقوف |
 | can_build / can_use_external / can_use_internal | صلاحيات البناء والنماذج |
 | limits | حدود خاصة بهذا الحساب (JSON) تتقدّم على حدود الباقة |
@@ -28,6 +28,9 @@
 
 ### subscriptions — الاشتراكات
 `id`، `user_id`، `plan_id`، `status` (`pending` بانتظار الدفع، `active`، `expired`، `ended` أنهاه المدير، `cancelled`، `rejected`)، `price`/`currency`/`period_days` (كما كانت عند الطلب)، `ref` (رقم الطلب BN-…)، `payer_note`، `admin_note`، `requested`، `started`، `expires` (تاريخ الانتهاء)، `decided_by`، `reminded`، `updated`.
+
+### invoices — الفواتير
+`id`، `number` (INV-سنة-تسلسل)، `user_id`، `subscription_id`، `plan_name`، `amount`، `currency`، `status`، `period_start`، `period_end`، `issued`، `issued_by`. تُصدر تلقائياً عند تأكيد الدفع أو تعيين المدير لباقة.
 
 ### usage — الاستهلاك اليومي
 `user_id`، `day`، `builds`، توكنات الإدخال والإخراج للنماذج الخارجية والداخلية.
@@ -65,4 +68,85 @@
 - `/control` الإعدادات المتقدمة (النماذج، الأمان، السجلات، السحابة).
 
 ## API الإدارة
-`GET /api/admin/members?q=` · `POST|DELETE /api/admin/users/{id}/plan {planId, days}` · `PUT /api/admin/users/{id} {status, role, ...}` · `POST /api/admin/users/{id}/reset-link` · `GET|POST /api/admin/plans` · `PUT|DELETE /api/admin/plans/{id}` · `GET /api/admin/subscriptions` · `POST /api/admin/subscriptions/{id}/approve|reject` · `PUT /api/admin/billing` · `GET|PUT /api/admin/mail` · `POST /api/admin/mail/test` · `GET|PUT /api/admin/platform`.
+`GET /api/admin/members?q=` · `GET /api/admin/invoices` · `POST|DELETE /api/admin/users/{id}/plan {planId, days}` · `PUT /api/admin/users/{id} {status, role, ...}` · `POST /api/admin/users/{id}/reset-link` · `GET|POST /api/admin/plans` · `PUT|DELETE /api/admin/plans/{id}` · `GET /api/admin/subscriptions` · `POST /api/admin/subscriptions/{id}/approve|reject` · `PUT /api/admin/billing` · `GET|PUT /api/admin/mail` · `POST /api/admin/mail/test` · `GET|PUT /api/admin/platform`.
+
+## عزل البيانات (Strict Multi-Tenancy)
+
+### 1. كل صف مربوط بصاحبه
+كل جدول يخص مشتركاً فيه عمود `user_id`: `subscriptions`، `invoices`، `user_keys`، `usage`، `sessions`، `resets`، `build_events`، `sites`، `domains`، `backups`، `publish_log`، `core_runs`، `memory_items`. (العمود القديم `owner_id` يُعاد تسميته تلقائياً إلى `user_id` عند أول تشغيل دون فقد أي صف.)
+
+### الجداول الأساسية (SQL كما تُنشأ فعلاً)
+```sql
+CREATE TABLE users(
+  id TEXT PRIMARY KEY,                       -- u + 16 حرفاً عشوائياً، فريد
+  email TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  name TEXT NOT NULL, pass TEXT NOT NULL,    -- scrypt
+  role TEXT NOT NULL DEFAULT 'subscriber' CHECK(role IN ('admin','subscriber')),
+  status TEXT NOT NULL DEFAULT 'active', ...);
+
+-- حماية إضافية تعمل حتى في قواعد بيانات قديمة لا تحمل CHECK
+CREATE TRIGGER users_role_ins BEFORE INSERT ON users WHEN NEW.role NOT IN ('admin','subscriber')
+  BEGIN SELECT RAISE(ABORT, 'role must be admin or subscriber'); END;
+CREATE TRIGGER users_role_upd BEFORE UPDATE OF role ON users WHEN NEW.role NOT IN ('admin','subscriber')
+  BEGIN SELECT RAISE(ABORT, 'role must be admin or subscriber'); END;
+
+CREATE TABLE subscriptions(
+  id TEXT PRIMARY KEY, user_id TEXT NOT NULL, plan_id TEXT NOT NULL, status TEXT NOT NULL,
+  price REAL NOT NULL, currency TEXT NOT NULL, period_days INTEGER NOT NULL, ref TEXT NOT NULL,
+  payer_note TEXT NOT NULL DEFAULT '', admin_note TEXT NOT NULL DEFAULT '',
+  requested INTEGER NOT NULL, started INTEGER, expires INTEGER, decided_by TEXT,
+  reminded INTEGER NOT NULL DEFAULT 0, updated INTEGER NOT NULL);
+
+CREATE TABLE invoices(
+  id TEXT PRIMARY KEY, number TEXT NOT NULL UNIQUE, user_id TEXT NOT NULL, subscription_id TEXT NOT NULL,
+  plan_name TEXT NOT NULL, amount REAL NOT NULL, currency TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'paid',
+  period_start INTEGER NOT NULL, period_end INTEGER NOT NULL, issued INTEGER NOT NULL, issued_by TEXT);
+
+CREATE TABLE user_keys(                      -- البيانات الخاصة: مفتاح المشترك مشفّراً
+  user_id TEXT PRIMARY KEY, provider TEXT NOT NULL, enc TEXT NOT NULL, hint TEXT NOT NULL,
+  created INTEGER NOT NULL, updated INTEGER NOT NULL, last_check INTEGER, last_ok INTEGER, last_error TEXT);
+
+CREATE TABLE sites(
+  id TEXT PRIMARY KEY, user_id TEXT NOT NULL, project_id TEXT NOT NULL, slug TEXT NOT NULL UNIQUE, ...);
+```
+
+### قواعد الخادم (تُفرض في الـ Backend، لا في الواجهة)
+- هوية المستخدم تُؤخذ **فقط** من جلسة الدخول (كوكي HttpOnly ← `sessions.token_hash`)، ولا يُقبل `user_id` أو `role` من جسم الطلب أبداً.
+- كل استعلام للمشترك مقيّد بصاحبه:
+  ```sql
+  SELECT * FROM invoices      WHERE user_id = :current_user_id ORDER BY issued DESC;
+  SELECT * FROM subscriptions WHERE id = :id AND user_id = :current_user_id;
+  UPDATE subscriptions SET status='cancelled' WHERE id = :id AND user_id = :current_user_id AND status='pending';
+  ```
+- الدالة الموحّدة `billing.owned(table, id, user)`: تبحث بـ `id AND user_id`؛ إن لم تجد الصف وكان موجوداً لمشترك آخر ← **403 Forbidden** مع تسجيل `forbidden_access` في سجل الأمان؛ إن لم يكن موجوداً أصلاً ← 404. المدير وحده يتجاوز شرط `user_id`.
+- نفس القاعدة على عمليات البناء (`/api/jobs/{id}` والاستئناف والإلغاء) والمواقع المنشورة والنسخ الاحتياطية والنطاقات.
+
+### 2. منع التلاعب بالروابط (IDOR)
+| الطلب | صاحبه | مشترك آخر | غير موجود |
+|---|---|---|---|
+| `GET /api/subscriptions/{id}` | 200 | **403** | 404 |
+| `POST /api/subscriptions/{id}/cancel` | 200 | **403** | 404 |
+| `GET /api/invoices/{id}` | 200 | **403** | 404 |
+| `GET/POST /api/jobs/{id}…` | 200 | **403** | 404 |
+| مواقع `/api/cloud/sites/{id}…` | 200 | **403** | 404 |
+
+### 3. حماية الأدمن
+- `role` قيمتان فقط، الافتراضي `subscriber`. التسجيل وتعديل الملف الشخصي يتجاهلان أي `role` مرسَل؛ تغييره ممكن فقط من مدير عبر `PUT /api/admin/users/{id}`.
+- **حارس الواجهات البرمجية:** كل `/api/admin/*` تمر بـ `requireAdmin` ← غير المدير يحصل على 403 ويُسجَّل `admin_denied`.
+- **حارس الصفحات:** `/admin`، `/admin/*`، `/control`، `/control.html` ← المشترك يُطرد فوراً بتحويل 302 إلى `/#dashboard`، والزائر إلى `/`. وفي الواجهة: فتح `#admin` لغير المدير يعيده إلى لوحته.
+
+### 4. لماذا ليس Supabase RLS؟
+بنّاء يستخدم SQLite مدمجة (لا خدمة مدفوعة إضافية). SQLite لا تملك RLS، لذلك الضمان = قيود القاعدة (CHECK + Triggers) + الشرط الإلزامي `user_id` في كل استعلام بالخادم + اختبارات آلية (`server/test/isolation.test.js`). لو نُقلت المنصة يوماً إلى Postgres/Supabase فهذه السياسات المكافئة:
+```sql
+ALTER TABLE subscriptions ENABLE ROW LEVEL SECURITY;
+CREATE POLICY own_rows ON subscriptions FOR ALL
+  USING (user_id = auth.uid() OR EXISTS (SELECT 1 FROM users u WHERE u.id = auth.uid() AND u.role = 'admin'))
+  WITH CHECK (user_id = auth.uid() OR EXISTS (SELECT 1 FROM users u WHERE u.id = auth.uid() AND u.role = 'admin'));
+-- كرّرها لـ invoices و user_keys و sites ...
+-- ومنع المشترك من ترقية نفسه:
+CREATE POLICY self_update ON users FOR UPDATE USING (id = auth.uid())
+  WITH CHECK (id = auth.uid() AND role = (SELECT role FROM users WHERE id = auth.uid()));
+```
+
+### الاختبارات
+`node --test test/*.test.js` ← 110 اختباراً ناجحاً، منها 4 للقواعد الأربع: user_id فريد وموجود في كل جدول، 403 عند تغيير الرقم في الرابط، طرد المشترك من صفحات وواجهات الأدمن وتجاهل `role` من النموذج، رفض القاعدة لأي دور آخر وترحيل القواعد القديمة دون فقد بيانات.

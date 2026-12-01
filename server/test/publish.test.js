@@ -127,9 +127,9 @@ test('publish center: account permission and quota apply, other users see nothin
     await importApp(a, 'p1', GOOD('أ'));
     const site = (await a.post('/api/publish', { projectId: 'p1', slug: 'aaa-app' })).data.id;
     // another user: no access to the app, its log or its actions
-    assert.equal((await b.get(`/api/publish/${site}`)).status, 404);
-    assert.equal((await b.get(`/api/publish/${site}/log`)).status, 404);
-    assert.equal((await b.post(`/api/publish/${site}/stop`)).status, 404);
+    assert.equal((await b.get(`/api/publish/${site}`)).status, 403);
+    assert.equal((await b.get(`/api/publish/${site}/log`)).status, 403);
+    assert.equal((await b.post(`/api/publish/${site}/stop`)).status, 403);
     assert.equal((await b.get('/api/publish')).data.sites.length, 0);
     // permission removed by an admin -> refused and logged
     const adm = s.client(); await adm.post('/api/auth/login', ADMIN);

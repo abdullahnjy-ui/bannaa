@@ -397,7 +397,7 @@ function editForm(u,self){
   const L=u.limits||{};const inp=(k)=>el("input",{type:"number",min:"0",name:k,value:L[k]!=null?L[k]:"",placeholder:O&&O.platform?String(O.platform.defaultLimits[k]):""});
   const f=el("form",{class:"edit"},
     el("div",{class:"g"},
-      el("label",{},t("uRole"),(()=>{const s=el("select",{name:"role"},el("option",{value:"user"},t("userR")),el("option",{value:"admin"},t("adminR")));s.value=u.role;s.disabled=self;return s})()),
+      el("label",{},t("uRole"),(()=>{const s=el("select",{name:"role"},el("option",{value:"subscriber"},t("userR")),el("option",{value:"admin"},t("adminR")));s.value=u.role;s.disabled=self;return s})()),
       el("label",{},t("uStatus"),(()=>{const s=el("select",{name:"status"},el("option",{value:"active"},t("active2")),el("option",{value:"disabled"},t("disabled2")));s.value=u.status;s.disabled=self;return s})()),
       el("label",{class:"chk"},(()=>{const c=el("input",{type:"checkbox",name:"canBuild"});c.checked=u.canBuild;return c})(),t("canBuild")),
       el("label",{class:"chk"},(()=>{const c=el("input",{type:"checkbox",name:"canUseExternal"});c.checked=u.canUseExternal;return c})(),t("canExt")),

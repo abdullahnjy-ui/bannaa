@@ -8,6 +8,7 @@
 //   - log: every publish action and every refusal or error, per app and per user;
 //   - one overview per user (status, address, domains, revisions, checks, traffic, quota).
 'use strict';
+const { ownerColumnToUserId } = require('./dbutil');
 const fs = require('node:fs');
 const path = require('node:path');
 const http = require('node:http');
@@ -26,11 +27,12 @@ class PublishCenter {
     // Path mode (cloud.pathBase set): apps are checked at <selfUrl>/apps/<id>/ on this same server.
     if (cloud.pathBase && selfUrl && !appHostUrl) { appHostUrl = selfUrl; this.pathMode = true; }
     Object.assign(this, { cloud, store, engine, auth, db: auth.db, log, appHostUrl: appHostUrl.replace(/\/+$/, ''), appHostInternalUrl: appHostInternalUrl.replace(/\/+$/, '') });
+    ownerColumnToUserId(this.db, ['publish_log']);
     this.db.exec(`
       CREATE TABLE IF NOT EXISTS publish_log (
-        id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, owner_id TEXT, by_id TEXT, site_id TEXT, project_id TEXT,
+        id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, user_id TEXT, by_id TEXT, site_id TEXT, project_id TEXT,
         action TEXT NOT NULL, ok INTEGER NOT NULL, rev INTEGER, project_version INTEGER, code TEXT, message TEXT, detail TEXT);
-      CREATE INDEX IF NOT EXISTS publish_log_owner ON publish_log(owner_id, at);
+      CREATE INDEX IF NOT EXISTS publish_log_owner ON publish_log(user_id, at);
       CREATE INDEX IF NOT EXISTS publish_log_site ON publish_log(site_id, at);
       CREATE TABLE IF NOT EXISTS publish_checks (
         site_id TEXT NOT NULL, rev INTEGER NOT NULL, score REAL, errors INTEGER, warnings INTEGER, issues TEXT, at INTEGER NOT NULL,
@@ -41,15 +43,15 @@ class PublishCenter {
   }
 
   record({ user, ownerId, siteId = null, projectId = null, action, ok, rev = null, projectVersion = null, code = null, message = null, detail = null }) {
-    this.db.prepare('INSERT INTO publish_log(at,owner_id,by_id,site_id,project_id,action,ok,rev,project_version,code,message,detail) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)')
+    this.db.prepare('INSERT INTO publish_log(at,user_id,by_id,site_id,project_id,action,ok,rev,project_version,code,message,detail) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)')
       .run(Date.now(), ownerId || (user && user.id) || null, user ? user.id : null, siteId, projectId, action, ok ? 1 : 0, rev, projectVersion, code, message ? String(message).slice(0, 500) : null, detail ? JSON.stringify(detail).slice(0, 4000) : null);
   }
   history({ ownerId = null, siteId = null, limit = 100 } = {}) {
     const where = [], args = [];
-    if (ownerId) { where.push('owner_id=?'); args.push(ownerId); }
+    if (ownerId) { where.push('user_id=?'); args.push(ownerId); }
     if (siteId) { where.push('site_id=?'); args.push(siteId); }
     return this.db.prepare(`SELECT * FROM publish_log ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY id DESC LIMIT ?`).all(...args, limit)
-      .map((r) => ({ id: r.id, at: r.at, ownerId: r.owner_id, byId: r.by_id, siteId: r.site_id, projectId: r.project_id, action: r.action, ok: !!r.ok, rev: r.rev, projectVersion: r.project_version, code: r.code, message: r.message, detail: r.detail ? JSON.parse(r.detail) : null }));
+      .map((r) => ({ id: r.id, at: r.at, ownerId: r.user_id, byId: r.by_id, siteId: r.site_id, projectId: r.project_id, action: r.action, ok: !!r.ok, rev: r.rev, projectVersion: r.project_version, code: r.code, message: r.message, detail: r.detail ? JSON.parse(r.detail) : null }));
   }
 
   // ---------- checks before publishing ----------
@@ -67,10 +69,10 @@ class PublishCenter {
     const review = reviewHtml(html);
     for (const i of review.issues) (i.severity === 'error' ? blockers : warnings).push({ code: i.code, message: i.message, check: true });
     const bytes = Buffer.byteLength(html);
-    const site = this.db.prepare('SELECT * FROM sites WHERE owner_id=? AND project_id=?').get(user.id, projectId);
+    const site = this.db.prepare('SELECT * FROM sites WHERE user_id=? AND project_id=?').get(user.id, projectId);
     const q = this.cloud.quota(user), u = this.cloud.usage(user.id, { fresh: true });
     if (u.total + bytes > q.storageMB * 1048576) blockers.push({ code: 'quota_storage', message: `Storage limit reached (${q.storageMB} MB).` });
-    if (!site && this.db.prepare('SELECT COUNT(*) n FROM sites WHERE owner_id=?').get(user.id).n >= q.maxSites) blockers.push({ code: 'quota_sites', message: `You can publish up to ${q.maxSites} apps.` });
+    if (!site && this.db.prepare('SELECT COUNT(*) n FROM sites WHERE user_id=?').get(user.id).n >= q.maxSites) blockers.push({ code: 'quota_sites', message: `You can publish up to ${q.maxSites} apps.` });
     if (site && site.status === 'suspended') blockers.push({ code: 'suspended', message: 'This app was suspended by an administrator.' });
     return { ok: blockers.length === 0, version: n, bytes, review: { score: review.score, errors: review.errors, warnings: review.warnings }, blockers, warnings, site: site ? { id: site.id, slug: site.slug, rev: site.rev, projectVersion: site.project_version } : null };
   }
@@ -98,7 +100,7 @@ class PublishCenter {
   // ---------- other actions (all through Bannaa Cloud, all logged) ----------
   async act(user, siteId, action, arg = {}) {
     const s0 = this.cloud.getSite(siteId);
-    const base = { user, ownerId: s0 && s0.owner_id, siteId, projectId: s0 && s0.project_id, action };
+    const base = { user, ownerId: s0 && s0.user_id, siteId, projectId: s0 && s0.project_id, action };
     try {
       let out;
       if (action === 'rollback') out = this.cloud.rollback(user, siteId, +arg.rev);
@@ -175,7 +177,7 @@ class PublishCenter {
     v.health = h ? { at: h.at, ok: h.ok == null ? null : !!h.ok, status: h.status, detail: h.detail } : null;
     v.traffic = traffic && traffic[s.id] ? traffic[s.id] : null;
     v.lastLog = this.history({ siteId: s.id, limit: 5 });
-    const pr = this.store.getProject(s.owner_id, s.project_id);
+    const pr = this.store.getProject(s.user_id, s.project_id);
     v.projectName = pr ? pr.name : s.project_id;
     v.latestProjectVersion = pr ? pr.cur : null;
     v.updateAvailable = !!(pr && pr.cur && pr.cur !== s.project_version);
@@ -183,7 +185,7 @@ class PublishCenter {
   }
   async overview(user) {
     const traffic = await this.traffic();
-    const sites = this.db.prepare('SELECT id FROM sites WHERE owner_id=? ORDER BY updated DESC').all(user.id).map((r) => this.view(r.id, traffic));
+    const sites = this.db.prepare('SELECT id FROM sites WHERE user_id=? ORDER BY updated DESC').all(user.id).map((r) => this.view(r.id, traffic));
     const published = new Set(sites.map((s) => s.projectId));
     const projects = this.store.listProjects(user.id).filter((p) => !published.has(p.id) && p.cur).map((p) => ({ id: p.id, name: p.name, cur: p.cur, updated: p.updated }));
     return { appsDomain: this.cloud.appsDomain, scheme: this.cloud.scheme, canPublish: this.cloud.canPublish(user), quota: this.cloud.quota(user), usage: this.cloud.usage(user.id, { fresh: true }), sites, unpublished: projects, log: this.history({ ownerId: user.id, limit: 50 }), liveChecks: !!this.appHostUrl };

@@ -17,7 +17,7 @@ test('register, session cookie, /api/me, logout', async () => {
   const r = await c.post('/api/auth/register', { email: 'Sara@Example.test', name: 'Sara', password: 'pass12345' });
   assert.equal(r.status, 201);
   assert.equal(r.data.user.email, 'sara@example.test');
-  assert.equal(r.data.user.role, 'user');
+  assert.equal(r.data.user.role, 'subscriber');
   assert.equal(r.data.user.pass, undefined, 'password hash never leaves the server');
   assert.match(r.setCookie, /HttpOnly/);
   assert.match(r.setCookie, /SameSite=Lax/);
@@ -148,9 +148,10 @@ test('project isolation: users cannot see, read, resume or cancel each other\'s 
   assert.equal((await B.get('/api/projects')).data.length, 0);
   assert.equal((await B.get('/api/projects/shop')).status, 404);
   assert.equal((await B.get('/api/projects/shop/versions/1')).status, 404);
-  assert.equal((await B.get(`/api/jobs/${jobA}`)).status, 404);
-  assert.equal((await B.post(`/api/jobs/${jobA}/resume`)).status, 404);
-  assert.equal((await B.post(`/api/jobs/${jobA}/cancel`)).data.cancelled, false);
+  // job ids are global: someone else's -> 403 Forbidden (logged)
+  assert.equal((await B.get(`/api/jobs/${jobA}`)).status, 403);
+  assert.equal((await B.post(`/api/jobs/${jobA}/resume`)).status, 403);
+  assert.equal((await B.post(`/api/jobs/${jobA}/cancel`)).status, 403);
   assert.equal((await B.get('/api/me/jobs')).data.length, 0);
   // Bob can use the same project id without touching Alice's project
   await B.post('/api/build', { project: { id: 'shop', name: 'Bob shop' }, request: 'bob app' });
@@ -280,7 +281,7 @@ test('server crash mid-build: sessions survive, the job is interrupted, its owne
   assert.equal(j2.status, 'interrupted');
   assert.ok(j2.keptChars >= 2000, 'partial output survived the crash');
   const o2 = new Client(s2.base); o2.cookie = other.cookie;
-  assert.equal((await o2.post(`/api/jobs/${job.id}/resume`)).status, 404, 'another user cannot resume it');
+  assert.equal((await o2.post(`/api/jobs/${job.id}/resume`)).status, 403, 'another user cannot resume it');
   const r = await u2.post(`/api/jobs/${job.id}/resume`);
   const done = r.data.find((e) => e.type === 'done');
   assert.ok(done, 'resumed build finished');

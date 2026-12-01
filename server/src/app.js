@@ -286,6 +286,8 @@ function createApp({
 
     // ---------- signed-in users ----------
     const needUser = () => { if (!user) { json(res, 401, { error: 'Please sign in.', code: 'auth_required' }); return false; } return true; };
+    // IDOR guard answer: the resource exists but belongs to someone else -> 403, and the attempt is logged.
+    const forbidden = (what) => { auth.log('forbidden_access', { userId: user ? user.id : null, ip, detail: `${m} ${p}: ${what}` }); return json(res, 403, { error: 'ليس لديك صلاحية الوصول إلى هذا المورد.', code: 'forbidden' }); };
 
     if (p === '/api/me' && m === 'GET') {
       if (!needUser()) return;
@@ -441,7 +443,7 @@ function createApp({
         if ((mm = p.match(/^\/api\/publish\/(s[0-9a-f]{16})\/log$/)) && m === 'GET') { cloud.ownSite(user, mm[1]); return json(res, 200, publisher.history({ siteId: mm[1], limit: 200 })); }
         if ((mm = p.match(/^\/api\/publish\/(s[0-9a-f]{16})\/(update|rollback|stop|start|delete|check|domain_add|domain_remove|domain_verify)$/)) && m === 'POST') {
           const b = await body(req, 16 * 1024);
-          if (mm[2] === 'update') { const s0 = cloud.ownSite(user, mm[1]); if (s0.owner_id !== user.id) return json(res, 403, { error: 'Only the owner can publish a new version.', code: 'forbidden' }); return json(res, 200, await publisher.publish(user, { projectId: s0.project_id, version: b.version })); }
+          if (mm[2] === 'update') { const s0 = cloud.ownSite(user, mm[1]); if (s0.user_id !== user.id) return json(res, 403, { error: 'Only the owner can publish a new version.', code: 'forbidden' }); return json(res, 200, await publisher.publish(user, { projectId: s0.project_id, version: b.version })); }
           if (mm[2] === 'delete' && !b.confirm) return json(res, 400, { error: 'Deleting the published app needs confirmation (confirm: true). The project itself is kept.', code: 'confirm' });
           if (mm[2] === 'domain_verify') { const r = limiter.hit(`dns:${user.id}`, 30, 3600000); if (!r.ok) return limited(res, r, 'domain checks'); }
           return json(res, 200, await publisher.act(user, mm[1], mm[2], b));
@@ -526,7 +528,17 @@ function createApp({
       const r = limiter.hit(`sub:${user.id}`, 10, 3600000); if (!r.ok) return limited(res, r, 'subscription requests');
       try { return json(res, 201, await billing.request(user, { planId: String(b.planId || ''), payerNote: b.note })); } catch (e) { return fail(res, e); }
     }
-    if ((mm = p.match(/^\/api\/subscriptions\/(sb[0-9a-f]{12})\/cancel$/)) && m === 'POST') {
+    // one subscription / invoice by id: scoped to the signed-in user on the server (403 for someone else's)
+    if ((mm = p.match(/^\/api\/subscriptions\/([\w-]{1,40})$/)) && m === 'GET') {
+      if (!needUser()) return;
+      try { return json(res, 200, billing.subscriptionFor(user, mm[1])); } catch (e) { return fail(res, e); }
+    }
+    if (p === '/api/invoices' && m === 'GET') { if (!needUser()) return; return json(res, 200, billing.invoicesOf(user)); }
+    if ((mm = p.match(/^\/api\/invoices\/([\w-]{1,40})$/)) && m === 'GET') {
+      if (!needUser()) return;
+      try { return json(res, 200, billing.invoiceFor(user, mm[1])); } catch (e) { return fail(res, e); }
+    }
+    if ((mm = p.match(/^\/api\/subscriptions\/([\w-]{1,40})\/cancel$/)) && m === 'POST') {
       if (!needUser()) return;
       try { return json(res, 200, await billing.cancel(user, mm[1])); } catch (e) { return fail(res, e); }
     }
@@ -555,7 +567,8 @@ function createApp({
     if ((mm = p.match(/^\/api\/jobs\/([\w-]+)\/resume$/)) && m === 'POST') {
       if (!needUser()) return;
       const j = store.getJob(mm[1]);
-      if (!j || (j.ownerId !== user.id && !isAdmin)) { if (j) auth.log('forbidden_access', { userId: user.id, ip, detail: `resume ${mm[1]}` }); return json(res, 404, { error: 'not found', code: 'not_found' }); }
+      if (!j) return json(res, 404, { error: 'not found', code: 'not_found' });
+      if (j.ownerId !== user.id && !isAdmin) return forbidden(`resume job ${mm[1]}`);
       try { buildGate(); } catch (e) { return fail(res, e); }
       const ev = sse(res);
       try { await local.ensureForTask(j.complexity || 'complex', allowedFor(user)); } catch (e) { auth.log('local_model_start_failed', { userId: user.id, detail: e.message }); }
@@ -566,12 +579,14 @@ function createApp({
     }
     if ((mm = p.match(/^\/api\/jobs\/([\w-]+)\/cancel$/)) && m === 'POST') {
       if (!needUser()) return;
+      { const j0 = store.getJob(mm[1]); if (j0 && j0.ownerId !== user.id && !isAdmin) return forbidden(`cancel job ${mm[1]}`); }
       return json(res, 200, { cancelled: engine.cancel(mm[1], { ownerId: user.id, isAdmin }) });
     }
     if ((mm = p.match(/^\/api\/jobs\/([\w-]+)$/)) && m === 'GET') {
       if (!needUser()) return;
       const j = store.getJob(mm[1]);
-      if (!j || (j.ownerId !== user.id && !isAdmin)) return json(res, 404, { error: 'not found', code: 'not_found' });
+      if (!j) return json(res, 404, { error: 'not found', code: 'not_found' });
+      if (j.ownerId !== user.id && !isAdmin) return forbidden(`view job ${mm[1]}`);
       const v = jobView(j);
       if (!isAdmin && j.engine) { delete v.prefer; delete v.calls; v.models = v.models.map(() => j.engine.label); v.switches = (v.switches || []).length; }
       return json(res, 200, v);
@@ -593,6 +608,7 @@ function createApp({
           if (m === 'DELETE') return json(res, 200, billing.deletePlan(mm[1], actor));
         }
         if (p === '/api/admin/billing' && m === 'PUT') return json(res, 200, billing.updateSettings(await body(req, 16 * 1024)));
+        if (p === '/api/admin/invoices' && m === 'GET') return json(res, 200, billing.allInvoices());
         // members: every account with its plan; change a member's plan directly
         if (p === '/api/admin/members' && m === 'GET') return json(res, 200, { members: billing.members(url.searchParams.get('q') || '').map((u) => ({ ...u, ownKey: userKeys.has(u.id) })), plans: billing.plans({ all: true }), platform: platform() });
         if ((mm = p.match(/^\/api\/admin\/users\/(u[0-9a-f]{16})\/plan$/))) {
@@ -644,7 +660,7 @@ function createApp({
       if (p === '/api/admin/users' && m === 'GET') return json(res, 200, auth.listUsers(url.searchParams.get('q')).map((u) => ({ ...u, running: engine.runningFor(u.id), projects: store.listProjects(u.id, { includeArchived: true }).length })));
       if ((mm = p.match(/^\/api\/admin\/users\/(u[0-9a-f]{16})$/)) && m === 'PUT') {
         const b = await body(req, 16 * 1024);
-        if (user && mm[1] === user.id && (b.status === 'disabled' || b.role === 'user')) return json(res, 409, { error: 'You cannot disable or demote your own account.', code: 'self' });
+        if (user && mm[1] === user.id && (b.status === 'disabled' || (b.role !== undefined && b.role !== 'admin'))) return json(res, 409, { error: 'You cannot disable or demote your own account.', code: 'self' });
         try {
           const before = auth.get(mm[1]);
           const u = auth.adminUpdate(mm[1], b);
@@ -857,6 +873,15 @@ function createApp({
       return json(res, 404, { error: 'not found' });
     }
 
+    // ---------- admin pages: guarded on the server (route guard) ----------
+    // Not an administrator -> sent away at once (subscriber to their dashboard, visitor to sign-in); logged.
+    if ((m === 'GET' || m === 'HEAD') && (p === '/control' || p === '/control.html' || p === '/admin' || p.startsWith('/admin/'))) {
+      if (!isAdmin) {
+        auth.log('admin_denied', { userId: user ? user.id : null, ip, detail: `page ${p}` });
+        res.writeHead(302, { location: user ? '/#dashboard' : '/', 'cache-control': 'no-store' }); return res.end();
+      }
+      if (p.startsWith('/admin')) { res.writeHead(302, { location: '/#admin', 'cache-control': 'no-store' }); return res.end(); }
+    }
     // ---------- static web app ----------
     if (m === 'GET' && !isApi) {
       // '/' is the studio (build + publish). The full editor with projects is at /editor; password-reset links still open it.

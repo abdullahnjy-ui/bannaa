@@ -54,7 +54,7 @@ class Auth {
       PRAGMA foreign_keys=ON;
       CREATE TABLE IF NOT EXISTS users(
         id TEXT PRIMARY KEY, email TEXT NOT NULL UNIQUE COLLATE NOCASE, name TEXT NOT NULL, pass TEXT NOT NULL,
-        role TEXT NOT NULL DEFAULT 'user', status TEXT NOT NULL DEFAULT 'active',
+        role TEXT NOT NULL DEFAULT 'subscriber' CHECK(role IN ('admin','subscriber')), status TEXT NOT NULL DEFAULT 'active',
         can_build INTEGER NOT NULL DEFAULT 1, can_use_external INTEGER NOT NULL DEFAULT 1,
         limits TEXT, lang TEXT NOT NULL DEFAULT 'ar', created INTEGER NOT NULL, updated INTEGER NOT NULL, last_login INTEGER);
       CREATE TABLE IF NOT EXISTS sessions(
@@ -74,6 +74,15 @@ class Auth {
         id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, event TEXT NOT NULL,
         user_id TEXT, email TEXT, ip TEXT, detail TEXT);
       CREATE TABLE IF NOT EXISTS kv(k TEXT PRIMARY KEY, v TEXT NOT NULL);
+    `);
+    // Roles: only 'admin' and 'subscriber' (older databases used 'user' for subscribers).
+    // The database itself refuses any other value, whatever the code above it does.
+    this.db.exec(`
+      UPDATE users SET role='subscriber' WHERE role NOT IN ('admin','subscriber');
+      CREATE TRIGGER IF NOT EXISTS users_role_ins BEFORE INSERT ON users WHEN NEW.role NOT IN ('admin','subscriber')
+        BEGIN SELECT RAISE(ABORT, 'role must be admin or subscriber'); END;
+      CREATE TRIGGER IF NOT EXISTS users_role_upd BEFORE UPDATE OF role ON users WHEN NEW.role NOT IN ('admin','subscriber')
+        BEGIN SELECT RAISE(ABORT, 'role must be admin or subscriber'); END;
     `);
     // Phase 3 migration: separate permission for the internal (GPU) models.
     const cols = this.db.prepare('PRAGMA table_info(users)').all().map((c) => c.name);
@@ -125,7 +134,7 @@ class Auth {
     return { action: 'kept', user: this.get(u.id) };
   }
 
-  async register({ email, name, password, role = 'user', lang = 'ar' }) {
+  async register({ email, name, password, role = 'subscriber', lang = 'ar' }) {
     email = String(email || '').trim().toLowerCase();
     name = String(name || '').trim().slice(0, 80);
     if (!EMAIL_RE.test(email) || email.length > 254) throw new AuthError('bad_email', 'Enter a valid email address.');
@@ -135,7 +144,7 @@ class Auth {
     const id = 'u' + crypto.randomBytes(8).toString('hex');
     const t = now();
     this.db.prepare('INSERT INTO users(id,email,name,pass,role,lang,created,updated) VALUES(?,?,?,?,?,?,?,?)')
-      .run(id, email, name, await hashPassword(password), role === 'admin' ? 'admin' : 'user', lang === 'en' ? 'en' : 'ar', t, t);
+      .run(id, email, name, await hashPassword(password), role === 'admin' ? 'admin' : 'subscriber', lang === 'en' ? 'en' : 'ar', t, t);
     return this.get(id);
   }
 
@@ -216,7 +225,7 @@ class Auth {
   adminUpdate(userId, patch) {
     const u = this.row(userId); if (!u) throw new AuthError('not_found', 'User not found', 404);
     const f = {
-      role: patch.role !== undefined ? (patch.role === 'admin' ? 'admin' : 'user') : u.role,
+      role: patch.role !== undefined ? (patch.role === 'admin' ? 'admin' : 'subscriber') : u.role, // 'user' is accepted as the old name of 'subscriber'
       status: patch.status !== undefined ? (patch.status === 'disabled' ? 'disabled' : 'active') : u.status,
       can_build: patch.canBuild !== undefined ? (patch.canBuild ? 1 : 0) : u.can_build,
       can_use_external: patch.canUseExternal !== undefined ? (patch.canUseExternal ? 1 : 0) : u.can_use_external,

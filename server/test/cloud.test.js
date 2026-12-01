@@ -110,9 +110,10 @@ test('isolation: another user cannot see, manage or publish someone else\'s app'
   const { c: A } = await userWithApp(s, 'iso-a@x.test');
   const site = (await A.post('/api/cloud/sites', { projectId: 'p1', slug: 'alice-app' })).data;
   const B = s.client(); await B.signup('iso-b@x.test');
-  assert.equal((await B.get(`/api/cloud/sites/${site.id}`)).status, 404);
-  for (const act of ['stop', 'unpublish', 'rollback']) assert.equal((await B.post(`/api/cloud/sites/${site.id}/${act}`, { rev: 1 })).status, 404);
-  assert.equal((await B.post(`/api/cloud/sites/${site.id}/domains`, { domain: 'evil.example.com' })).status, 404);
+  // someone else's app id -> 403 Forbidden (IDOR), and every attempt is logged
+  assert.equal((await B.get(`/api/cloud/sites/${site.id}`)).status, 403);
+  for (const act of ['stop', 'unpublish', 'rollback']) assert.equal((await B.post(`/api/cloud/sites/${site.id}/${act}`, { rev: 1 })).status, 403);
+  assert.equal((await B.post(`/api/cloud/sites/${site.id}/domains`, { domain: 'evil.example.com' })).status, 403);
   assert.equal((await B.post('/api/cloud/sites', { projectId: 'p1', slug: 'steal' })).data.code, 'not_found');
   assert.equal((await B.get('/api/cloud')).data.sites.length, 0);
   assert.equal((await s.client().post('/api/cloud/sites', { projectId: 'p1', slug: 'anon' })).status, 401);

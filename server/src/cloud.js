@@ -6,6 +6,7 @@
 // a project never changes a live site until the owner publishes again. The app host
 // (a separate, locked-down process) reads only data/sites/ and routes.json.
 'use strict';
+const { ownerColumnToUserId } = require('./dbutil');
 const fs = require('node:fs');
 const path = require('node:path');
 const zlib = require('node:zlib');
@@ -43,19 +44,20 @@ class Cloud {
     this.resolver = resolver; this.scheme = publicScheme;
     this.sitesDir = store.p('sites'); this.backupsDir = store.p('backups'); this.platformBackupsDir = store.p('platform-backups');
     for (const d of [this.sitesDir, this.backupsDir, this.platformBackupsDir]) fs.mkdirSync(d, { recursive: true });
+    ownerColumnToUserId(this.db, ['sites', 'domains', 'backups']);
     this.db.exec(`
       CREATE TABLE IF NOT EXISTS sites(
-        id TEXT PRIMARY KEY, owner_id TEXT NOT NULL, project_id TEXT NOT NULL, slug TEXT NOT NULL UNIQUE,
+        id TEXT PRIMARY KEY, user_id TEXT NOT NULL, project_id TEXT NOT NULL, slug TEXT NOT NULL UNIQUE,
         rev INTEGER NOT NULL DEFAULT 0, project_version INTEGER, status TEXT NOT NULL DEFAULT 'running',
         suspended_reason TEXT, bytes INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL, updated INTEGER NOT NULL);
-      CREATE UNIQUE INDEX IF NOT EXISTS sites_project ON sites(owner_id, project_id);
+      CREATE UNIQUE INDEX IF NOT EXISTS sites_project ON sites(user_id, project_id);
       CREATE TABLE IF NOT EXISTS site_revisions(site_id TEXT NOT NULL, rev INTEGER NOT NULL, project_version INTEGER, bytes INTEGER, at INTEGER NOT NULL, PRIMARY KEY(site_id, rev));
       CREATE TABLE IF NOT EXISTS domains(
-        domain TEXT PRIMARY KEY, site_id TEXT NOT NULL, owner_id TEXT NOT NULL, token TEXT NOT NULL,
+        domain TEXT PRIMARY KEY, site_id TEXT NOT NULL, user_id TEXT NOT NULL, token TEXT NOT NULL,
         verified INTEGER NOT NULL DEFAULT 0, pointing INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL,
         last_check INTEGER, last_error TEXT);
       CREATE TABLE IF NOT EXISTS backups(
-        id TEXT PRIMARY KEY, owner_id TEXT NOT NULL, project_id TEXT, kind TEXT NOT NULL, file TEXT NOT NULL,
+        id TEXT PRIMARY KEY, user_id TEXT NOT NULL, project_id TEXT, kind TEXT NOT NULL, file TEXT NOT NULL,
         bytes INTEGER NOT NULL, created INTEGER NOT NULL, note TEXT);
     `);
     const cols = this.db.prepare('PRAGMA table_info(users)').all().map((c) => c.name);
@@ -81,15 +83,17 @@ class Cloud {
     const domains = this.db.prepare('SELECT domain, verified, pointing, last_check, last_error, token FROM domains WHERE site_id=?').all(s.id)
       .map((d) => ({ domain: d.domain, verified: !!d.verified, pointing: !!d.pointing, lastCheck: d.last_check, lastError: d.last_error, txtName: `_bannaa-challenge.${d.domain}`, txtValue: `bannaa-verify=${d.token}` }));
     const revisions = this.db.prepare('SELECT rev, project_version, bytes, at FROM site_revisions WHERE site_id=? ORDER BY rev DESC LIMIT 20').all(s.id);
-    return { id: s.id, ownerId: s.owner_id, projectId: s.project_id, slug: s.slug, url: this.urlFor(s.slug, s.id), appPath: `/apps/${s.id}`, rev: s.rev, projectVersion: s.project_version, status: s.status, suspendedReason: s.suspended_reason, bytes: s.bytes, created: s.created, updated: s.updated, domains, revisions, dnsTarget: { cname: this.targets.cname || `${s.slug}.${this.appsDomain}`, ipv4: this.targets.ipv4 } };
+    return { id: s.id, ownerId: s.user_id, projectId: s.project_id, slug: s.slug, url: this.urlFor(s.slug, s.id), appPath: `/apps/${s.id}`, rev: s.rev, projectVersion: s.project_version, status: s.status, suspendedReason: s.suspended_reason, bytes: s.bytes, created: s.created, updated: s.updated, domains, revisions, dnsTarget: { cname: this.targets.cname || `${s.slug}.${this.appsDomain}`, ipv4: this.targets.ipv4 } };
   }
   getSite(id) { return this.db.prepare('SELECT * FROM sites WHERE id=?').get(id); }
   ownSite(user, id) {
     const s = this.getSite(id);
-    if (!s || (s.owner_id !== user.id && user.role !== 'admin')) throw new CloudError('not_found', 'Site not found', 404);
+    if (!s) throw new CloudError('not_found', 'Site not found', 404);
+    // another subscriber's app: refused, and the caller logs it
+    if (s.user_id !== user.id && user.role !== 'admin') { this.log('forbidden_access', { userId: user.id, detail: `site ${id}` }); throw new CloudError('forbidden', 'ليس لديك صلاحية الوصول إلى هذا التطبيق.', 403); }
     return s;
   }
-  listSites(ownerId) { return this.db.prepare('SELECT * FROM sites WHERE owner_id=? ORDER BY updated DESC').all(ownerId).map((s) => this.siteView(s)); }
+  listSites(ownerId) { return this.db.prepare('SELECT * FROM sites WHERE user_id=? ORDER BY updated DESC').all(ownerId).map((s) => this.siteView(s)); }
   listAllSites() { return this.db.prepare('SELECT * FROM sites ORDER BY updated DESC LIMIT 1000').all().map((s) => this.siteView(s)); }
 
   // ---------- storage & quotas ----------
@@ -97,7 +101,7 @@ class Cloud {
     const c = this.usageCache.get(ownerId);
     if (!fresh && c && Date.now() - c.at < 30000) return c.v;
     const projects = dirSize(this.store.p('projects', ownerId));
-    const sites = this.db.prepare('SELECT id FROM sites WHERE owner_id=?').all(ownerId).reduce((a, s) => a + dirSize(path.join(this.sitesDir, s.id)), 0);
+    const sites = this.db.prepare('SELECT id FROM sites WHERE user_id=?').all(ownerId).reduce((a, s) => a + dirSize(path.join(this.sitesDir, s.id)), 0);
     const backups = dirSize(path.join(this.backupsDir, ownerId));
     const v = { projects, sites, backups, total: projects + sites + backups };
     this.usageCache.set(ownerId, { at: Date.now(), v });
@@ -124,20 +128,20 @@ class Cloud {
     if (html == null) throw new CloudError('no_version', 'Version file missing');
     const bytes = Buffer.byteLength(html);
     if (bytes > MAX_SITE_BYTES) throw new CloudError('too_large', 'The app is larger than 3 MB.');
-    let site = this.db.prepare('SELECT * FROM sites WHERE owner_id=? AND project_id=?').get(user.id, projectId);
+    let site = this.db.prepare('SELECT * FROM sites WHERE user_id=? AND project_id=?').get(user.id, projectId);
     if (!site) {
       slug = String(slug || '').trim().toLowerCase();
       if (!SLUG_RE.test(slug)) throw new CloudError('bad_slug', 'Address must be 3-40 characters: lowercase letters, digits and hyphens.');
       if (RESERVED.has(slug)) throw new CloudError('slug_reserved', 'This address is reserved.');
       if (this.db.prepare('SELECT 1 FROM sites WHERE slug=?').get(slug)) throw new CloudError('slug_taken', 'This address is already taken.', 409);
-      const count = this.db.prepare('SELECT COUNT(*) n FROM sites WHERE owner_id=?').get(user.id).n;
+      const count = this.db.prepare('SELECT COUNT(*) n FROM sites WHERE user_id=?').get(user.id).n;
       if (count >= this.quota(user).maxSites) throw new CloudError('quota_sites', `You can publish up to ${this.quota(user).maxSites} apps.`, 403);
     } else if (site.status === 'suspended') throw new CloudError('suspended', 'This app was suspended by an administrator.', 403);
     this.ensureSpace(user, bytes);
     const t = Date.now();
     if (!site) {
       const id = 's' + crypto.randomBytes(8).toString('hex');
-      this.db.prepare('INSERT INTO sites(id, owner_id, project_id, slug, rev, project_version, status, bytes, created, updated) VALUES(?,?,?,?,0,?,?,?,?,?)').run(id, user.id, projectId, slug, n, 'running', bytes, t, t);
+      this.db.prepare('INSERT INTO sites(id, user_id, project_id, slug, rev, project_version, status, bytes, created, updated) VALUES(?,?,?,?,0,?,?,?,?,?)').run(id, user.id, projectId, slug, n, 'running', bytes, t, t);
       site = this.getSite(id);
     }
     const rev = site.rev + 1;
@@ -167,7 +171,7 @@ class Cloud {
     else if (action === 'resume') { if (!isAdmin) throw new CloudError('forbidden', 'Administrators only', 403); status = 'running'; }
     else throw new CloudError('bad_action', 'Unknown action');
     this.db.prepare('UPDATE sites SET status=?, suspended_reason=?, updated=? WHERE id=?').run(status, action === 'suspend' ? String(reason || '').slice(0, 300) : null, Date.now(), s.id);
-    this.writeRoutes(); this.log('site_' + action, { userId: user.id, detail: { site: s.id, owner: s.owner_id, reason: reason || null } });
+    this.writeRoutes(); this.log('site_' + action, { userId: user.id, detail: { site: s.id, owner: s.user_id, reason: reason || null } });
     return this.siteView(this.getSite(s.id));
   }
   unpublish(user, siteId) {
@@ -177,7 +181,7 @@ class Cloud {
     this.db.prepare('DELETE FROM site_revisions WHERE site_id=?').run(s.id);
     this.db.prepare('DELETE FROM sites WHERE id=?').run(s.id);
     fs.rmSync(path.join(this.sitesDir, s.id), { recursive: true, force: true }); // the project and its versions are untouched
-    this.usageCache.delete(s.owner_id); this.writeRoutes();
+    this.usageCache.delete(s.user_id); this.writeRoutes();
     this.log('site_unpublished', { userId: user.id, detail: { site: s.id, slug: s.slug } });
     return { ok: true };
   }
@@ -189,9 +193,9 @@ class Cloud {
     if (!HOST_RE.test(domain)) throw new CloudError('bad_domain', 'Enter a domain like shop.example.com');
     if (domain === this.appsDomain || domain.endsWith('.' + this.appsDomain) || (this.platformDomain && (domain === this.platformDomain || domain.endsWith('.' + this.platformDomain)))) throw new CloudError('bad_domain', 'This domain belongs to the platform.');
     if (this.db.prepare('SELECT 1 FROM domains WHERE domain=?').get(domain)) throw new CloudError('domain_taken', 'This domain is already connected to an app.', 409);
-    if (this.db.prepare('SELECT COUNT(*) n FROM domains WHERE owner_id=?').get(s.owner_id).n >= this.quota(user).maxDomains) throw new CloudError('quota_domains', `You can connect up to ${this.quota(user).maxDomains} domains.`, 403);
+    if (this.db.prepare('SELECT COUNT(*) n FROM domains WHERE user_id=?').get(s.user_id).n >= this.quota(user).maxDomains) throw new CloudError('quota_domains', `You can connect up to ${this.quota(user).maxDomains} domains.`, 403);
     const token = crypto.randomBytes(16).toString('hex');
-    this.db.prepare('INSERT INTO domains(domain, site_id, owner_id, token, created) VALUES(?,?,?,?,?)').run(domain, s.id, s.owner_id, token, Date.now());
+    this.db.prepare('INSERT INTO domains(domain, site_id, user_id, token, created) VALUES(?,?,?,?,?)').run(domain, s.id, s.user_id, token, Date.now());
     this.log('domain_added', { userId: user.id, detail: { site: s.id, domain } });
     return this.siteView(this.getSite(s.id));
   }
@@ -236,24 +240,24 @@ class Cloud {
     const id = 'b' + Date.now().toString(36) + crypto.randomBytes(3).toString('hex');
     const dir = path.join(this.backupsDir, user.id); fs.mkdirSync(dir, { recursive: true });
     const file = path.join(dir, `${id}.json.gz`); fs.writeFileSync(file, gz);
-    this.db.prepare('INSERT INTO backups(id, owner_id, project_id, kind, file, bytes, created, note) VALUES(?,?,?,?,?,?,?,?)').run(id, user.id, projectId, 'project', file, gz.length, Date.now(), String(note).slice(0, 120));
+    this.db.prepare('INSERT INTO backups(id, user_id, project_id, kind, file, bytes, created, note) VALUES(?,?,?,?,?,?,?,?)').run(id, user.id, projectId, 'project', file, gz.length, Date.now(), String(note).slice(0, 120));
     // keep the newest 10 backups per project
-    for (const old of this.db.prepare("SELECT * FROM backups WHERE owner_id=? AND project_id=? AND kind='project' ORDER BY created DESC LIMIT -1 OFFSET 10").all(user.id, projectId)) this.deleteBackupRow(old);
+    for (const old of this.db.prepare("SELECT * FROM backups WHERE user_id=? AND project_id=? AND kind='project' ORDER BY created DESC LIMIT -1 OFFSET 10").all(user.id, projectId)) this.deleteBackupRow(old);
     this.usageCache.delete(user.id);
     this.log('backup_created', { userId: user.id, detail: { id, projectId, bytes: gz.length } });
     return { id, projectId, bytes: gz.length, created: Date.now(), note };
   }
   deleteBackupRow(b) { fs.rmSync(b.file, { force: true }); this.db.prepare('DELETE FROM backups WHERE id=?').run(b.id); }
-  listBackups(ownerId) { return this.db.prepare("SELECT id, project_id projectId, bytes, created, note FROM backups WHERE owner_id=? AND kind='project' ORDER BY created DESC LIMIT 200").all(ownerId); }
+  listBackups(ownerId) { return this.db.prepare("SELECT id, project_id projectId, bytes, created, note FROM backups WHERE user_id=? AND kind='project' ORDER BY created DESC LIMIT 200").all(ownerId); }
   deleteBackup(user, id) {
     const b = this.db.prepare('SELECT * FROM backups WHERE id=?').get(id);
-    if (!b || (b.owner_id !== user.id && user.role !== 'admin')) throw new CloudError('not_found', 'Backup not found', 404);
-    this.deleteBackupRow(b); this.usageCache.delete(b.owner_id); return { ok: true };
+    if (!b || (b.user_id !== user.id && user.role !== 'admin')) throw new CloudError('not_found', 'Backup not found', 404);
+    this.deleteBackupRow(b); this.usageCache.delete(b.user_id); return { ok: true };
   }
   /** Restore never overwrites: it creates a new project with all the backed-up versions. */
   restoreBackup(user, id) {
     const b = this.db.prepare('SELECT * FROM backups WHERE id=?').get(id);
-    if (!b || b.owner_id !== user.id) throw new CloudError('not_found', 'Backup not found', 404);
+    if (!b || b.user_id !== user.id) throw new CloudError('not_found', 'Backup not found', 404);
     const bundle = JSON.parse(zlib.gunzipSync(fs.readFileSync(b.file)).toString('utf8'));
     if (bundle.format !== 'bannaa-project-backup/1') throw new CloudError('bad_backup', 'Unknown backup format');
     this.ensureSpace(user, bundle.versions.reduce((a, v) => a + Buffer.byteLength(v.html || ''), 0));
@@ -288,7 +292,7 @@ class Cloud {
   }
 
   overviewAdmin() {
-    const users = this.auth.listUsers('').map((u) => ({ id: u.id, email: u.email, name: u.name, usage: this.usage(u.id), quota: this.quota(u), sites: this.db.prepare('SELECT COUNT(*) n FROM sites WHERE owner_id=?').get(u.id).n }));
+    const users = this.auth.listUsers('').map((u) => ({ id: u.id, email: u.email, name: u.name, usage: this.usage(u.id), quota: this.quota(u), sites: this.db.prepare('SELECT COUNT(*) n FROM sites WHERE user_id=?').get(u.id).n }));
     return { appsDomain: this.appsDomain, totals: { sites: this.db.prepare('SELECT COUNT(*) n FROM sites').get().n, running: this.db.prepare("SELECT COUNT(*) n FROM sites WHERE status='running'").get().n, domains: this.db.prepare('SELECT COUNT(*) n FROM domains WHERE verified=1').get().n, storageBytes: users.reduce((a, u) => a + u.usage.total, 0) }, users };
   }
 }

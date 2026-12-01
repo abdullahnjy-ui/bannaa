@@ -31,6 +31,11 @@ class Billing {
         payer_note TEXT NOT NULL DEFAULT '', admin_note TEXT NOT NULL DEFAULT '',
         requested INTEGER NOT NULL, started INTEGER, expires INTEGER, decided_by TEXT, reminded INTEGER NOT NULL DEFAULT 0, updated INTEGER NOT NULL);
       CREATE INDEX IF NOT EXISTS subs_user ON subscriptions(user_id, status);
+      CREATE TABLE IF NOT EXISTS invoices(
+        id TEXT PRIMARY KEY, number TEXT NOT NULL UNIQUE, user_id TEXT NOT NULL, subscription_id TEXT NOT NULL,
+        plan_name TEXT NOT NULL, amount REAL NOT NULL, currency TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'paid',
+        period_start INTEGER NOT NULL, period_end INTEGER NOT NULL, issued INTEGER NOT NULL, issued_by TEXT);
+      CREATE INDEX IF NOT EXISTS invoices_user ON invoices(user_id, issued);
     `);
     // plans that run on the subscriber's own AI key (added after the first version of the table)
     if (!db.prepare('PRAGMA table_info(plans)').all().some((c) => c.name === 'own_key')) db.exec('ALTER TABLE plans ADD COLUMN own_key INTEGER NOT NULL DEFAULT 0');
@@ -159,6 +164,7 @@ class Billing {
       current: this.active(user.id), pending: this.pendingOf(user.id),
       history: this.db.prepare('SELECT * FROM subscriptions WHERE user_id=? ORDER BY requested DESC LIMIT 20').all(user.id).map((r) => this.subView(r)),
       plans: this.plans(), requireSubscription: s.requireSubscription, paymentInstructions: s.paymentInstructions,
+      invoices: this.invoicesOf(user),
     };
   }
   /** The user asks for a plan. Free plans start now; paid ones wait for the administrator. */
@@ -189,8 +195,8 @@ class Billing {
     return this.subView(this.db.prepare('SELECT * FROM subscriptions WHERE id=?').get(id));
   }
   async cancel(user, id) {
-    const r = this.db.prepare("SELECT * FROM subscriptions WHERE id=? AND user_id=? AND status='pending'").get(String(id), user.id);
-    if (!r) throw new BillingError('not_found', 'لا يوجد طلب بانتظار التأكيد بهذا الرقم.', 404);
+    const r = this.owned('subscriptions', id, { ...user, role: 'subscriber' }); // only one's own request, even for an admin
+    if (r.status !== 'pending') throw new BillingError('not_pending', 'هذا الطلب ليس بانتظار التأكيد.', 409);
     this.db.prepare("UPDATE subscriptions SET status='cancelled', updated=? WHERE id=?").run(this.now(), r.id);
     this.log('subscription_cancelled', { userId: user.id, detail: { id: r.id } });
     return this.subView(this.db.prepare('SELECT * FROM subscriptions WHERE id=?').get(r.id));
@@ -206,6 +212,7 @@ class Billing {
     const expires = start + r.period_days * DAY;
     this.db.prepare("UPDATE subscriptions SET status='active', started=?, expires=?, decided_by=?, admin_note=?, updated=? WHERE id=?").run(start, expires, actor, String(note).slice(0, 500), t, r.id);
     this.log('subscription_activated', { userId: r.user_id, detail: { id: r.id, by: actor, expires } });
+    this.issueInvoice(r.id, actor);
     const u = this.auth.get(r.user_id); const plan = this.plan(r.plan_id) || { name: '' };
     if (u && u.email) await this.email(u.email, `تفعّل اشتراكك في باقة «${plan.name}»`,
       `مرحباً ${u.name || ''}،\n\nتفعّل اشتراكك في باقة «${plan.name}»${start > t ? ' ويبدأ بعد انتهاء اشتراكك الحالي' : ''}.\nينتهي في: ${dateAr(expires)}\nرقم الطلب: ${r.ref}\n\nابدأ البناء:\n${this.link('/')}`);
@@ -254,6 +261,7 @@ class Billing {
     this.db.prepare("INSERT INTO subscriptions(id,user_id,plan_id,status,price,currency,period_days,ref,admin_note,requested,started,expires,decided_by,updated) VALUES(?,?,?,'active',?,?,?,?,?,?,?,?,?,?)")
       .run(id, userId, plan.id, plan.price, plan.currency, d, ref, String(note || 'تعيين من المدير').slice(0, 500), t, t, t + d * DAY, actor, t);
     this.log('subscription_assigned', { userId, detail: { id, plan: plan.id, days: d, by: actor } });
+    this.issueInvoice(id, actor);
     if (u.email) await this.email(u.email, `تغيّرت باقتك إلى «${plan.name}»`, `مرحباً ${u.name || ''}،\n\nأصبحت باقتك «${plan.name}» حتى ${dateAr(t + d * DAY)}.\n${this.link('/#plans')}`);
     return this.subView(this.db.prepare('SELECT * FROM subscriptions WHERE id=?').get(id), true);
   }
@@ -272,6 +280,45 @@ class Billing {
       return { ...u, plan: a ? { id: a.plan.id, name: a.plan.name, expires: a.expires, daysLeft: a.daysLeft } : null, pending: pd ? { id: pd.id, planName: pd.planName, ref: pd.ref } : null };
     });
   }
+
+  // ---------- isolation: one subscriber's rows, never another's ----------
+  /**
+   * Load a row of a user-owned table for this user. The query itself is scoped (WHERE id=? AND user_id=?).
+   * A row that exists for someone else -> 403 (IDOR attempt); no row at all -> 404. Administrators see all.
+   */
+  owned(table, id, user) {
+    if (!['subscriptions', 'invoices'].includes(table)) throw new Error('unknown table');
+    const row = user.role === 'admin'
+      ? this.db.prepare(`SELECT * FROM ${table} WHERE id=?`).get(String(id))
+      : this.db.prepare(`SELECT * FROM ${table} WHERE id=? AND user_id=?`).get(String(id), user.id);
+    if (row) return row;
+    if (this.db.prepare(`SELECT 1 FROM ${table} WHERE id=?`).get(String(id))) {
+      this.log('forbidden_access', { userId: user.id, detail: `${table} ${id}` });
+      throw new BillingError('forbidden', 'ليس لديك صلاحية الوصول إلى هذا المورد.', 403);
+    }
+    throw new BillingError('not_found', 'غير موجود.', 404);
+  }
+  subscriptionFor(user, id) { return this.subView(this.owned('subscriptions', id, user), user.role === 'admin'); }
+
+  // ---------- invoices (one per paid period) ----------
+  invoiceView(r, withUser = false) {
+    const v = { id: r.id, number: r.number, subscriptionId: r.subscription_id, planName: r.plan_name, amount: r.amount, currency: r.currency, status: r.status, periodStart: r.period_start, periodEnd: r.period_end, issued: r.issued };
+    if (withUser) { const u = this.auth.get(r.user_id); v.user = u ? { id: u.id, email: u.email, name: u.name } : { id: r.user_id }; }
+    return v;
+  }
+  issueInvoice(subId, actor) {
+    const r = this.db.prepare('SELECT * FROM subscriptions WHERE id=?').get(subId);
+    if (!r || !(r.price > 0) || this.db.prepare('SELECT 1 FROM invoices WHERE subscription_id=?').get(subId)) return null;
+    const y = new Date(this.now()).getUTCFullYear();
+    const n = this.db.prepare('SELECT COUNT(*) n FROM invoices WHERE number LIKE ?').get(`INV-${y}-%`).n + 1;
+    const id = 'iv' + crypto.randomBytes(6).toString('hex'), number = `INV-${y}-${String(n).padStart(4, '0')}`;
+    this.db.prepare('INSERT INTO invoices(id,number,user_id,subscription_id,plan_name,amount,currency,status,period_start,period_end,issued,issued_by) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)')
+      .run(id, number, r.user_id, r.id, (this.plan(r.plan_id) || {}).name || '', r.price, r.currency, 'paid', r.started, r.expires, this.now(), actor);
+    return this.invoiceView(this.db.prepare('SELECT * FROM invoices WHERE id=?').get(id));
+  }
+  invoicesOf(user) { return this.db.prepare('SELECT * FROM invoices WHERE user_id=? ORDER BY issued DESC').all(user.id).map((r) => this.invoiceView(r)); }
+  invoiceFor(user, id) { return this.invoiceView(this.owned('invoices', id, user), user.role === 'admin'); }
+  allInvoices() { return this.db.prepare('SELECT * FROM invoices ORDER BY issued DESC LIMIT 500').all().map((r) => this.invoiceView(r, true)); }
 
   // ---------- rules used by the build routes ----------
   gate(user) {

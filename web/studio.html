@@ -1019,6 +1019,10 @@ async function loadPlans() {
       h("button", { class: "btn sm", type: "button", style: "align-self:flex-start", onclick: async () => { try { await api("/api/subscriptions/" + pd.id + "/cancel", { method: "POST", body: {} }); toast("أُلغي الطلب"); loadPlans(); } catch (e) { toast(e.message); } } }, icon("i-x"), "إلغاء الطلب")));
   }
   if (ME) st.append(await ownKeyCard(data.current));
+  if (ME && (data.invoices || []).length) st.append(h("div", { class: "card", style: "margin-bottom:18px" },
+    h("h3", {}, icon("i-card"), "فواتيري ", h("span", { class: "n" }, "(" + data.invoices.length.toLocaleString("ar") + ")")),
+    h("table", {}, h("thead", {}, h("tr", {}, h("th", {}, "رقم الفاتورة"), h("th", {}, "الباقة"), h("th", {}, "المبلغ"), h("th", {}, "الفترة"))),
+      h("tbody", {}, data.invoices.map((iv) => h("tr", {}, h("td", { dir: "ltr", style: "text-align:right" }, iv.number), h("td", {}, iv.planName), h("td", {}, h("bdi", {}, money(iv.amount, iv.currency))), h("td", { class: "sub" }, dateAr(iv.periodStart) + " ← " + dateAr(iv.periodEnd))))))));
   const plans = data.plans || [];
   if (!plans.length) { list.append(h("div", { class: "none" }, h("p", {}, "لا توجد باقات بعد." + (ME && ME.role === "admin" ? " أضفها من لوحة التحكم." : "")))); return; }
   for (const p of plans) {
@@ -1118,7 +1122,12 @@ async function loadAdmin() {
         const b = ev.currentTarget; b.disabled = true;
         try { await api("/api/admin/billing", { method: "PUT", body: { requireSubscription: req.checked, paymentInstructions: instr.value, notifyEmail: notify.value, currency: curr.value, reminderDays: +remind.value } }); toast("حُفظت الإعدادات"); loadAdmin(); }
         catch (e) { toast(e.message); b.disabled = false; } } }, icon("i-check"), "حفظ الإعدادات"))));
-  box.replaceChildren(h("h2", {}, icon("i-admin", "ic"), "إدارة الاشتراكات"), kpis, reqCard, plansCard, actCard, setCard);
+  let inv = []; try { inv = await api("/api/admin/invoices"); } catch (e) { /* shown empty */ }
+  const invCard = h("div", { class: "card" }, h("h3", {}, icon("i-card"), "الفواتير ", h("span", { class: "n" }, "(" + inv.length.toLocaleString("ar") + ")")),
+    inv.length ? h("div", { style: "overflow-x:auto" }, h("table", {}, h("thead", {}, h("tr", {}, h("th", {}, "الرقم"), h("th", {}, "المشترك"), h("th", {}, "الباقة"), h("th", {}, "المبلغ"), h("th", {}, "التاريخ"))),
+      h("tbody", {}, inv.slice(0, 100).map((x) => h("tr", {}, h("td", { dir: "ltr", style: "text-align:right" }, x.number), h("td", {}, h("div", {}, x.user.name || ""), h("div", { class: "sub", dir: "auto" }, x.user.email || "")), h("td", {}, x.planName), h("td", {}, h("bdi", {}, money(x.amount, x.currency))), h("td", { class: "sub" }, dateAr(x.issued)))))))
+      : h("div", { class: "none" }, h("p", {}, "تصدر فاتورة تلقائياً عند تأكيد دفع أي باقة مدفوعة.")));
+  box.replaceChildren(h("h2", {}, icon("i-admin", "ic"), "إدارة الاشتراكات"), kpis, reqCard, plansCard, actCard, invCard, setCard);
 }
 async function decide(id, action, note) {
   try { await api("/api/admin/subscriptions/" + id + "/" + action, { method: "POST", body: { note } }); toast(action === "approve" ? "تفعّل الاشتراك وأُرسل بريد للمشترك" : "رُفض الطلب وأُبلغ المشترك"); loadAdmin(); }
@@ -1167,7 +1176,9 @@ async function loadAdminPage() {
   await loadMe();
   const ok = !!(ME && ME.role === "admin");
   $("adminWrap").hidden = !ok; $("adminDenied").hidden = ok;
-  if (ok) paintATab();
+  // not an administrator: sent back at once (the server refuses every admin request anyway)
+  if (!ok) { toast("لوحة الإدارة للمدير فقط"); location.replace(ME ? "#dashboard" : "#build"); return; }
+  paintATab();
 }
 
 // ---------- members ----------
@@ -1196,7 +1207,7 @@ async function loadMembers() {
         u.plan ? h("button", { class: "btn sm ghost", type: "button", title: "إنهاء الباقة الآن", onclick: async (ev) => { const b = ev.currentTarget; if (b.dataset.sure !== "1") { b.dataset.sure = "1"; b.lastChild.textContent = "تأكيد الإنهاء"; return; }
           try { await api("/api/admin/users/" + u.id + "/plan", { method: "DELETE" }); toast("أُنهيت الباقة"); loadMembers(); } catch (e) { toast(e.message); } } }, icon("i-x"), "إنهاء الباقة") : null,
         self ? null : h("button", { class: "btn sm ghost", type: "button", onclick: () => setUser(u, { status: u.status === "active" ? "disabled" : "active" }, u.status === "active" ? "أُوقف الحساب" : "فُعّل الحساب") }, icon(u.status === "active" ? "i-stop" : "i-play"), u.status === "active" ? "إيقاف الحساب" : "تفعيل الحساب"),
-        self ? null : h("button", { class: "btn sm ghost", type: "button", onclick: () => setUser(u, { role: u.role === "admin" ? "user" : "admin" }, u.role === "admin" ? "صار مستخدماً عادياً" : "صار مديراً") }, icon("i-admin"), u.role === "admin" ? "إلغاء الإدارة" : "اجعله مديراً"),
+        self ? null : h("button", { class: "btn sm ghost", type: "button", onclick: () => setUser(u, { role: u.role === "admin" ? "subscriber" : "admin" }, u.role === "admin" ? "صار مستخدماً عادياً" : "صار مديراً") }, icon("i-admin"), u.role === "admin" ? "إلغاء الإدارة" : "اجعله مديراً"),
         h("button", { class: "btn sm ghost", type: "button", title: "رابط لتعيين كلمة مرور جديدة لهذا المستخدم", onclick: async () => {
           try { const r = await api("/api/admin/users/" + u.id + "/reset-link", { method: "POST", body: {} }); try { await navigator.clipboard.writeText(r.link); toast("نُسخ رابط الاستعادة (صالح 30 دقيقة)"); } catch (_) { prompt2(r.link); } } catch (e) { toast(e.message); } } }, icon("i-copy"), "رابط كلمة مرور"))));
   });

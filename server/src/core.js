@@ -8,6 +8,7 @@
 //      and look in memory first next time.
 // Every model call goes through the Model Router, so failover and account permissions still apply.
 'use strict';
+const { ownerColumnToUserId } = require('./dbutil');
 const vm = require('node:vm');
 const crypto = require('node:crypto');
 const { variant, ROLES } = require('./catalog');
@@ -106,8 +107,9 @@ function reviewHtml(html, { lang = 'ar' } = {}) {
 class AICore {
   constructor({ db, memory, manager, router, engine, local, auth, log = () => {} }) {
     Object.assign(this, { db, memory, manager, router, engine, local, auth, log });
+    ownerColumnToUserId(db, ['core_runs']);
     db.exec(`CREATE TABLE IF NOT EXISTS core_runs (
-      id TEXT PRIMARY KEY, owner_id TEXT, project_id TEXT, request TEXT, status TEXT NOT NULL, plan TEXT NOT NULL DEFAULT '[]',
+      id TEXT PRIMARY KEY, user_id TEXT, project_id TEXT, request TEXT, status TEXT NOT NULL, plan TEXT NOT NULL DEFAULT '[]',
       spec TEXT, design TEXT, review TEXT, memory_hits TEXT, error TEXT, ms INTEGER, created INTEGER NOT NULL, updated INTEGER NOT NULL)`);
   }
   settings() { return { ...DEFAULTS, ...this.auth.getSetting('aiCore', {}) }; }
@@ -185,13 +187,13 @@ class AICore {
 
   saveRun(run) {
     run.updated = Date.now();
-    this.db.prepare(`INSERT INTO core_runs(id,owner_id,project_id,request,status,plan,spec,design,review,memory_hits,error,ms,created,updated) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+    this.db.prepare(`INSERT INTO core_runs(id,user_id,project_id,request,status,plan,spec,design,review,memory_hits,error,ms,created,updated) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)
       ON CONFLICT(id) DO UPDATE SET status=excluded.status, plan=excluded.plan, spec=excluded.spec, design=excluded.design, review=excluded.review, memory_hits=excluded.memory_hits, error=excluded.error, ms=excluded.ms, updated=excluded.updated`)
       .run(run.id, run.ownerId, run.projectId, run.request.slice(0, 2000), run.status, JSON.stringify(run.plan), JSON.stringify(run.spec || null), JSON.stringify(run.design || null), JSON.stringify(run.review || null), JSON.stringify(run.memoryHits || []), run.error || null, run.ms || null, run.created, run.updated);
   }
   runs({ limit = 50, ownerId = null } = {}) {
-    const rows = ownerId ? this.db.prepare('SELECT * FROM core_runs WHERE owner_id=? ORDER BY created DESC LIMIT ?').all(ownerId, limit) : this.db.prepare('SELECT * FROM core_runs ORDER BY created DESC LIMIT ?').all(limit);
-    return rows.map((r) => ({ id: r.id, ownerId: r.owner_id, projectId: r.project_id, request: r.request, status: r.status, plan: JSON.parse(r.plan), spec: JSON.parse(r.spec || 'null'), design: JSON.parse(r.design || 'null'), review: JSON.parse(r.review || 'null'), memoryHits: JSON.parse(r.memory_hits || '[]'), error: r.error, ms: r.ms, created: r.created }));
+    const rows = ownerId ? this.db.prepare('SELECT * FROM core_runs WHERE user_id=? ORDER BY created DESC LIMIT ?').all(ownerId, limit) : this.db.prepare('SELECT * FROM core_runs ORDER BY created DESC LIMIT ?').all(limit);
+    return rows.map((r) => ({ id: r.id, ownerId: r.user_id, projectId: r.project_id, request: r.request, status: r.status, plan: JSON.parse(r.plan), spec: JSON.parse(r.spec || 'null'), design: JSON.parse(r.design || 'null'), review: JSON.parse(r.review || 'null'), memoryHits: JSON.parse(r.memory_hits || '[]'), error: r.error, ms: r.ms, created: r.created }));
   }
 
   /**
