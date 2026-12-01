@@ -217,7 +217,7 @@ test('AI Core: plans, gives each task its own internal model, reviews, fixes, le
   const an = await coreStub('analyst', log);
   const co = await coreStub('coder', log);
   const dataDir = tmpDir();
-  const app = createApp({
+  const app = createApp({ emailVerification: 'off',
     models: [
       { id: 'claude', label: 'Claude', type: 'external', kind: 'anthropic', baseUrl: ext.url, model: 'claude-test', apiKeyEnv: 'TEST_KEY' },
       { id: 'analyst', label: 'Analyst 1.5B', type: 'internal', kind: 'openai', baseUrl: `${an.url}/v1`, model: 'analyst', variant: 'qwen2.5-1.5b-q4', tier: 0 },

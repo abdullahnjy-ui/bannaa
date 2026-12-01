@@ -13,7 +13,7 @@ const { Client, ADMIN } = require('./client');
 const { tmpDir } = require('./helpers');
 
 async function setup(dataDir = tmpDir()) {
-  const app = createApp({ models: [], dataDir, webDir: path.resolve(__dirname, '..', '..', 'web'), env: {}, healthLoop: false, billingSweep: false, bootstrapAdmin: { ...ADMIN, name: 'Admin' }, mailer: { send: async () => ({}) } });
+  const app = createApp({ emailVerification: 'off', models: [], dataDir, webDir: path.resolve(__dirname, '..', '..', 'web'), env: {}, healthLoop: false, billingSweep: false, bootstrapAdmin: { ...ADMIN, name: 'Admin' }, mailer: { send: async () => ({}) } });
   await app.ready; await new Promise((r) => app.server.listen(0, '127.0.0.1', r));
   const base = `http://127.0.0.1:${app.server.address().port}`;
   return { app, base, dataDir, client: () => new Client(base), admin: async () => { const c = new Client(base); await c.post('/api/auth/login', ADMIN); return c; }, close: () => app.close() };
@@ -193,7 +193,7 @@ test('admin deletes a subscriber: account, sign-in, projects, subscriptions gone
 
 test('admin sends a password-reset link to the subscriber\'s own email; without mail settings nothing is pretended', async () => {
   const sent = [];
-  const mk = async (mailer) => { const dataDir = tmpDir(); const app = createApp({ models: [], dataDir, webDir: path.resolve(__dirname, '..', '..', 'web'), env: {}, healthLoop: false, billingSweep: false, bootstrapAdmin: { ...ADMIN, name: 'Admin' }, mailer });
+  const mk = async (mailer) => { const dataDir = tmpDir(); const app = createApp({ emailVerification: 'off', models: [], dataDir, webDir: path.resolve(__dirname, '..', '..', 'web'), env: {}, healthLoop: false, billingSweep: false, bootstrapAdmin: { ...ADMIN, name: 'Admin' }, mailer });
     await app.ready; await new Promise((r) => app.server.listen(0, '127.0.0.1', r)); return { app, base: `http://127.0.0.1:${app.server.address().port}` }; };
   const s1 = await mk({ mode: 'webhook', send: async (m) => { sent.push(m); return {}; } });
   try {
@@ -217,5 +217,46 @@ test('admin sends a password-reset link to the subscriber\'s own email; without 
     const a = new Client(s2.base); await a.post('/api/auth/login', ADMIN);
     const r = await a.post(`/api/admin/users/${u.id}/reset-link`, { send: true });
     assert.equal(r.data.delivery.sent, false); assert.equal(r.data.delivery.reason, 'mail_not_configured'); assert.match(r.data.link, /\?reset=/);
+  } finally { await s2.app.close(); }
+});
+
+test('activation email: sent to the new subscriber; building and subscribing wait for it; the link activates; admin can activate or resend; no mail -> said plainly', async () => {
+  const sent = [];
+  const mk = async (mailer) => { const dataDir = tmpDir(); const app = createApp({ models: [], dataDir, webDir: path.resolve(__dirname, '..', '..', 'web'), env: {}, healthLoop: false, billingSweep: false, bootstrapAdmin: { ...ADMIN, name: 'Admin' }, mailer });
+    await app.ready; await new Promise((r) => app.server.listen(0, '127.0.0.1', r)); return { app, base: `http://127.0.0.1:${app.server.address().port}` }; };
+  const s = await mk({ mode: 'webhook', send: async (m) => { sent.push(m); return {}; } });
+  try {
+    const U = new Client(s.base);
+    const r = await U.post('/api/auth/register', { email: 'new@x.test', name: 'N', password: 'New12345678' });
+    assert.equal(r.status, 201); assert.equal(r.data.user.emailVerified, false); assert.deepEqual(r.data.activation, { sent: true, to: 'new@x.test' });
+    assert.equal(sent.length, 1); assert.equal(sent[0].to, 'new@x.test'); assert.match(sent[0].subject, /فعّل/);
+    const link = sent[0].text.match(/https?:\/\/\S+\?verify=[\w-]+/)[0];
+    // not activated yet: cannot build or subscribe
+    const a = new Client(s.base); await a.post('/api/auth/login', ADMIN);
+    const plan = (await a.post('/api/admin/plans', { name: 'P', price: 19 })).data;
+    let x = await U.post('/api/subscriptions', { planId: plan.id }); assert.equal(x.status, 403); assert.equal(x.data.code, 'email_not_verified');
+    x = await U.post('/api/build', { request: 'تطبيق مهام بسيط', project: { id: 'p1', name: 'مهام' } }); assert.equal(x.status, 403); assert.equal(x.data.code, 'email_not_verified');
+    // resend (newest link only)
+    assert.equal((await U.post('/api/auth/verify/resend')).data.activation.sent, true); assert.equal(sent.length, 2);
+    const old = new URL(link).searchParams.get('verify'); assert.equal((await U.post('/api/auth/verify', { token: old })).status, 400, 'older link replaced');
+    const fresh = new URL(sent[1].text.match(/https?:\/\/\S+\?verify=[\w-]+/)[0]).searchParams.get('verify');
+    assert.equal((await new Client(s.base).post('/api/auth/verify', { token: fresh })).status, 200, 'works from any browser');
+    assert.equal((await U.get('/api/me')).data.user.emailVerified, true);
+    assert.equal((await U.post('/api/subscriptions', { planId: plan.id })).status, 201);
+    assert.equal((await new Client(s.base).post('/api/auth/verify', { token: fresh })).status, 400, 'single use');
+    // admin: manual activation and resend
+    const V = new Client(s.base); const v = (await V.post('/api/auth/register', { email: 'v@x.test', name: 'V', password: 'Vvv12345678' })).data.user;
+    assert.equal((await a.post(`/api/admin/users/${v.id}/activation`)).data.activation.sent, true);
+    assert.equal((await a.post(`/api/admin/users/${v.id}/verify`)).data.emailVerified, true);
+    assert.equal((await V.post(`/api/admin/users/${v.id}/verify`)).status, 403);
+    // the administrator never needs activation; turning it off lets everyone through
+    const W = new Client(s.base); await W.post('/api/auth/register', { email: 'w@x.test', name: 'W', password: 'Www12345678' });
+    await a.put('/api/admin/platform', { emailVerification: 'off' });
+    assert.equal((await W.post('/api/subscriptions', { planId: plan.id })).status, 201);
+  } finally { await s.app.close(); }
+  const s2 = await mk({ send: async () => { throw new Error('must not be called'); } });
+  try {
+    const r = await new Client(s2.base).post('/api/auth/register', { email: 'q@x.test', name: 'Q', password: 'Qqq12345678' });
+    assert.deepEqual(r.data.activation, { sent: false, reason: 'mail_not_configured' });
   } finally { await s2.app.close(); }
 });

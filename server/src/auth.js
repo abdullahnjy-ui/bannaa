@@ -87,6 +87,11 @@ class Auth {
     // Phase 3 migration: separate permission for the internal (GPU) models.
     const cols = this.db.prepare('PRAGMA table_info(users)').all().map((c) => c.name);
     if (!cols.includes('can_use_internal')) this.db.exec('ALTER TABLE users ADD COLUMN can_use_internal INTEGER NOT NULL DEFAULT 1');
+    // Email activation: accounts created before this existed count as activated; new sign-ups start at 0.
+    if (!cols.includes('email_verified')) this.db.exec('ALTER TABLE users ADD COLUMN email_verified INTEGER NOT NULL DEFAULT 1');
+    this.db.exec(`CREATE TABLE IF NOT EXISTS verifies(
+      token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      expires INTEGER NOT NULL, used INTEGER NOT NULL DEFAULT 0)`);
     this.db.prepare('DELETE FROM sessions WHERE expires < ?').run(now());
   }
 
@@ -103,7 +108,7 @@ class Auth {
       id: u.id, email: u.email, name: u.name, role: u.role, status: u.status,
       canBuild: !!u.can_build, canUseExternal: !!u.can_use_external, canUseInternal: !!u.can_use_internal, canPublish: u.can_publish === undefined ? true : !!u.can_publish,
       limits: u.limits ? JSON.parse(u.limits) : null, lang: u.lang,
-      created: u.created, lastLogin: u.last_login,
+      created: u.created, lastLogin: u.last_login, emailVerified: u.email_verified === undefined ? true : !!u.email_verified,
     };
   }
   row(id) { return this.db.prepare('SELECT * FROM users WHERE id=?').get(id); }
@@ -143,8 +148,8 @@ class Auth {
     if (this.db.prepare('SELECT 1 FROM users WHERE email=?').get(email)) throw new AuthError('email_taken', 'An account with this email already exists.', 409);
     const id = 'u' + crypto.randomBytes(8).toString('hex');
     const t = now();
-    this.db.prepare('INSERT INTO users(id,email,name,pass,role,lang,created,updated) VALUES(?,?,?,?,?,?,?,?)')
-      .run(id, email, name, await hashPassword(password), role === 'admin' ? 'admin' : 'subscriber', lang === 'en' ? 'en' : 'ar', t, t);
+    this.db.prepare('INSERT INTO users(id,email,name,pass,role,lang,created,updated,email_verified) VALUES(?,?,?,?,?,?,?,?,?)')
+      .run(id, email, name, await hashPassword(password), role === 'admin' ? 'admin' : 'subscriber', lang === 'en' ? 'en' : 'ar', t, t, role === 'admin' ? 1 : 0);
     return this.get(id);
   }
 
@@ -195,10 +200,32 @@ class Auth {
     const r = this.db.prepare('SELECT * FROM resets WHERE token_hash=?').get(sha(String(token || '')));
     if (!r || r.used || r.expires < now()) throw new AuthError('bad_token', 'This reset link is invalid or has expired.');
     checkPassword(password);
-    this.db.prepare('UPDATE users SET pass=?, updated=? WHERE id=?').run(await hashPassword(password), now(), r.user_id);
+    this.db.prepare('UPDATE users SET pass=?, email_verified=1, updated=? WHERE id=?').run(await hashPassword(password), now(), r.user_id); // the link reached the inbox
     this.db.prepare('UPDATE resets SET used=1 WHERE token_hash=?').run(r.token_hash);
     this.destroyAllSessions(r.user_id); // sign out everywhere
     return this.get(r.user_id);
+  }
+
+  // ---------- email activation ----------
+  verificationRequired() { return this.getSetting('emailVerification', 'required') !== 'off'; }
+  issueVerify(userId) {
+    const token = crypto.randomBytes(32).toString('base64url');
+    this.db.prepare('UPDATE verifies SET used=1 WHERE user_id=?').run(userId); // only the newest link works
+    this.db.prepare('INSERT INTO verifies(token_hash,user_id,expires) VALUES(?,?,?)').run(sha(token), userId, now() + 48 * 3600000);
+    return token;
+  }
+  verifyEmail(token) {
+    const r = this.db.prepare('SELECT * FROM verifies WHERE token_hash=?').get(sha(String(token || '')));
+    if (!r || r.used || r.expires < now()) throw new AuthError('bad_token', 'رابط التفعيل غير صالح أو انتهت مدته. اطلب رابطاً جديداً من حسابك.');
+    this.db.prepare('UPDATE users SET email_verified=1, updated=? WHERE id=?').run(now(), r.user_id);
+    this.db.prepare('UPDATE verifies SET used=1 WHERE user_id=?').run(r.user_id);
+    return this.get(r.user_id);
+  }
+  setVerified(userId, v) { this.db.prepare('UPDATE users SET email_verified=?, updated=? WHERE id=?').run(v ? 1 : 0, now(), userId); return this.get(userId); }
+  /** Throws for a subscriber whose email is not activated yet (when activation is required). */
+  requireVerified(user) {
+    if (user && user.role !== 'admin' && user.emailVerified === false && this.verificationRequired())
+      throw new AuthError('email_not_verified', 'فعّل بريدك أولاً: افتح رسالة التفعيل التي أرسلناها إلى ' + user.email + '، أو اطلب رسالة جديدة.', 403);
   }
 
   // ---------- profile ----------
@@ -266,6 +293,7 @@ class Auth {
   /** Throws AuthError('quota') if this user may not start another build now. */
   checkQuota(user, runningForUser) {
     if (!user.canBuild) throw new AuthError('no_permission', 'Your account is not allowed to build apps. Contact the administrator.', 403);
+    this.requireVerified(user);
     if (this.subscriptionGate) this.subscriptionGate(user); // throws when a subscription is required and missing
     const L = this.limitsFor(user);
     const u = this.usageSummary(user.id);

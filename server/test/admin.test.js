@@ -14,7 +14,7 @@ async function setup() {
     const body = JSON.parse(b || '{}'); got.push({ auth: req.headers.authorization, ...body });
     if (body.to === 'bounce@x.test') { res.writeHead(403, { 'content-type': 'application/json' }); return res.end('{"message":"You can only send testing emails to your own email address"}'); }
     res.writeHead(200, { 'content-type': 'application/json' }); res.end('{"id":"m1"}'); }); });
-  const app = createApp({ models: [], dataDir: tmpDir(), webDir: path.resolve(__dirname, '..', '..', 'web'), env: { RENDER_EXTERNAL_URL: 'https://bannaa.onrender.com' }, healthLoop: false, billingSweep: false, bootstrapAdmin: { ...ADMIN, name: 'Admin' } });
+  const app = createApp({ emailVerification: 'off', models: [], dataDir: tmpDir(), webDir: path.resolve(__dirname, '..', '..', 'web'), env: { RENDER_EXTERNAL_URL: 'https://bannaa.onrender.com' }, healthLoop: false, billingSweep: false, bootstrapAdmin: { ...ADMIN, name: 'Admin' } });
   await app.ready; await new Promise((r) => app.server.listen(0, '127.0.0.1', r));
   const base = `http://127.0.0.1:${app.server.address().port}`;
   return { app, got, provider, client: () => new Client(base), admin: async () => { const c = new Client(base); await c.post('/api/auth/login', ADMIN); return c; }, close: async () => { await app.close(); await provider.close(); } };

@@ -36,7 +36,7 @@ async function setup() {
   });
   const cfg = { ...parseYaml(fs.readFileSync(path.resolve(__dirname, '..', 'config', 'models_config.yaml'), 'utf8')), providers: { anthropic: { kind: 'anthropic', baseUrl: anth.url, apiKeyEnv: 'ANTHROPIC_API_KEY' } } };
   const dataDir = tmpDir();
-  const app = createApp({ models: [], engines: cfg, dataDir, webDir: path.resolve(__dirname, '..', '..', 'web'), env: { ANTHROPIC_API_KEY: OWNER_KEY }, healthLoop: false, billingSweep: false, bootstrapAdmin: { ...ADMIN, name: 'Admin' }, mailer: { send: async () => ({}) } });
+  const app = createApp({ emailVerification: 'off', models: [], engines: cfg, dataDir, webDir: path.resolve(__dirname, '..', '..', 'web'), env: { ANTHROPIC_API_KEY: OWNER_KEY }, healthLoop: false, billingSweep: false, bootstrapAdmin: { ...ADMIN, name: 'Admin' }, mailer: { send: async () => ({}) } });
   await app.ready; await new Promise((r) => app.server.listen(0, '127.0.0.1', r));
   const base = `http://127.0.0.1:${app.server.address().port}`;
   return { app, seen, dataDir, client: () => new Client(base), admin: async () => { const c = new Client(base); await c.post('/api/auth/login', ADMIN); return c; }, close: async () => { await app.close(); await anth.close(); } };

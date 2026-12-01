@@ -313,7 +313,7 @@ test('owner admin from ADMIN_EMAIL: created; an existing regular account is prom
   const { Client } = require('./client');
   const dataDir = tmpDir();
   const boot = async (env, bootstrapAdmin) => {
-    const app = createApp({ models: [], dataDir, webDir: path.resolve(__dirname, '..', '..', 'web'), env, healthLoop: false, billingSweep: false, bootstrapAdmin });
+    const app = createApp({ emailVerification: 'off', models: [], dataDir, webDir: path.resolve(__dirname, '..', '..', 'web'), env, healthLoop: false, billingSweep: false, bootstrapAdmin });
     await app.ready; await new Promise((r) => app.server.listen(0, '127.0.0.1', r));
     return { app, c: () => new Client(`http://127.0.0.1:${app.server.address().port}`) };
   };

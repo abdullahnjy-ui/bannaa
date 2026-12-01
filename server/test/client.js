@@ -36,7 +36,7 @@ const ADMIN = { email: 'admin@bannaa.test', password: 'Admin12345' };
 async function startServer({ extMode = {}, intMode = {}, dataDir = tmpDir(), stubs = null } = {}) {
   const ext = stubs ? stubs.ext : await anthropicStub(Object.assign(extMode, { calls: [], answer: extMode.answer || APP('Ext') }));
   const int = stubs ? stubs.int : await openaiStub(Object.assign(intMode, { calls: [], model: intMode.model || 'qwen', answer: intMode.answer || APP('Int') }));
-  const app = createApp({
+  const app = createApp({ emailVerification: 'off',
     models: modelsFor(ext, int), dataDir, webDir: path.resolve(__dirname, '..', '..', 'web'), adminToken: 'secret',
     env: { TEST_KEY: 'k' }, healthLoop: false, bootstrapAdmin: { ...ADMIN, name: 'Admin' }, publicUrl: 'http://bannaa.test',
   });

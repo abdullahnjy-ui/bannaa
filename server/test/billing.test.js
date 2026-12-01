@@ -16,7 +16,7 @@ async function setup() {
   const extMode = { calls: [], answer: APP('Shop') };
   const ext = await anthropicStub(extMode);
   const cfg = { ...parseYaml(require('node:fs').readFileSync(path.resolve(__dirname, '..', 'config', 'models_config.yaml'), 'utf8')), providers: { anthropic: { kind: 'anthropic', baseUrl: ext.url, apiKeyEnv: 'ANTHROPIC_API_KEY' } } };
-  const app = createApp({ models: [], engines: cfg, dataDir: tmpDir(), webDir: path.resolve(__dirname, '..', '..', 'web'), env: { ANTHROPIC_API_KEY: 'k' }, healthLoop: false,
+  const app = createApp({ emailVerification: 'off', models: [], engines: cfg, dataDir: tmpDir(), webDir: path.resolve(__dirname, '..', '..', 'web'), env: { ANTHROPIC_API_KEY: 'k' }, healthLoop: false,
     bootstrapAdmin: { ...ADMIN, name: 'Admin' }, mailer: { send: async (m) => { sent.push(m); return { mode: 'test' }; } }, billingSweep: false, publicUrl: 'https://bannaa.test' });
   await app.ready; await new Promise((r) => app.server.listen(0, '127.0.0.1', r));
   const base = `http://127.0.0.1:${app.server.address().port}`;
@@ -156,7 +156,7 @@ test('starting plans: created once from config/plans_seed.json with the 48-hour 
   const seed = JSON.parse(fs.readFileSync(path.resolve(__dirname, '..', 'config', 'plans_seed.json'), 'utf8'));
   const dataDir = tmpDir();
   const boot = async () => {
-    const app = createApp({ models: [], dataDir, webDir: path.resolve(__dirname, '..', '..', 'web'), env: {}, healthLoop: false, billingSweep: false, plansSeed: seed, bootstrapAdmin: { ...ADMIN, name: 'Admin' }, mailer: { send: async () => ({}) } });
+    const app = createApp({ emailVerification: 'off', models: [], dataDir, webDir: path.resolve(__dirname, '..', '..', 'web'), env: {}, healthLoop: false, billingSweep: false, plansSeed: seed, bootstrapAdmin: { ...ADMIN, name: 'Admin' }, mailer: { send: async () => ({}) } });
     await app.ready; await new Promise((r) => app.server.listen(0, '127.0.0.1', r));
     return { app, client: () => new Client(`http://127.0.0.1:${app.server.address().port}`) };
   };

@@ -46,7 +46,7 @@ async function setup({ newProjectsPerMinute = 100, pathMode = false, rule, patch
   const orMode = { calls: [], model: 'x', answer: APPHTML('تطبيق') };
   const or = await openaiStub(orMode); or.calls = orMode.calls;
   const cfg = patch({ ...parseYaml(require('node:fs').readFileSync(REAL, 'utf8')), providers: { anthropic: { kind: 'anthropic', baseUrl: ext.url, apiKeyEnv: 'ANTHROPIC_API_KEY' } } });
-  const app = createApp({
+  const app = createApp({ emailVerification: 'off',
     models: [], engines: cfg, dataDir, webDir: path.resolve(__dirname, '..', '..', 'web'),
     env: { ANTHROPIC_API_KEY: 'sk-test-secret', OPENROUTER_API_KEY: 'or-test-secret' }, healthLoop: false,
     bootstrapAdmin: { ...ADMIN, name: 'Admin' }, newProjectsPerMinute,
@@ -333,7 +333,7 @@ test('pages: / is the studio with «مشاريعي», /editor is the administrat
 
 test('server key: FORGE_API_KEY/ADMIN_TOKEN works as Authorization: Bearer or X-API-Key; wrong or missing key is refused', async () => {
   const dataDir = tmpDir();
-  const app = createApp({ models: [], dataDir, webDir: path.resolve(__dirname, '..', '..', 'web'), adminToken: 'forge-key-123', env: {}, healthLoop: false });
+  const app = createApp({ emailVerification: 'off', models: [], dataDir, webDir: path.resolve(__dirname, '..', '..', 'web'), adminToken: 'forge-key-123', env: {}, healthLoop: false });
   await app.ready; await new Promise((r) => app.server.listen(0, '127.0.0.1', r));
   const base = `http://127.0.0.1:${app.server.address().port}`;
   try {

@@ -43,6 +43,7 @@ const SECURITY_HEADERS = {
 
 function createApp({
   models, dataDir, webDir, adminToken, env = process.env, healthLoop = true,
+  emailVerification = null, // 'required' | 'off': initial value only, the administrator's saved choice wins
   publicUrl = env.PUBLIC_URL || '', trustProxy = env.TRUST_PROXY === '1',
   cookieSecure = env.COOKIE_SECURE === '1' || /^https:/.test(env.PUBLIC_URL || ''),
   bootstrapAdmin = env.ADMIN_EMAIL && env.ADMIN_PASSWORD ? { email: env.ADMIN_EMAIL, password: env.ADMIN_PASSWORD, name: env.ADMIN_NAME || 'Admin' } : null,
@@ -123,7 +124,19 @@ function createApp({
   })();
 
   // ---------- helpers ----------
-  const platform = () => ({ registration: auth.registrationOpen() ? 'open' : 'closed', maxConcurrentBuilds: auth.getSetting('maxConcurrentBuilds', 4), defaultLimits: auth.defaultLimits() });
+  // Activation email to the subscriber's own address. Returns what really happened (never pretends a send).
+  if (emailVerification && auth.getSetting('emailVerification', null) == null) auth.setSetting('emailVerification', emailVerification === 'off' ? 'off' : 'required');
+  const sendActivation = async (req, u) => {
+    const token = auth.issueVerify(u.id);
+    const link = `${baseUrl(req)}/?verify=${token}`;
+    if (mail.mode !== 'webhook') { auth.log('activation_not_sent', { userId: u.id, email: u.email, detail: 'mail not configured' }); return { sent: false, reason: 'mail_not_configured' }; }
+    try {
+      await mail.send({ to: u.email, subject: 'فعّل حسابك في منصة بنّاء', text: `مرحباً ${u.name || ''}،\n\nشكراً لتسجيلك في منصة بنّاء. لتفعيل حسابك افتح الرابط (صالح 48 ساعة):\n${link}\n\nإن لم تسجّل أنت فتجاهل هذه الرسالة.\n\n—\nActivate your Bannaa account (valid 48 hours): ${link}` });
+      auth.log('activation_sent', { userId: u.id, email: u.email });
+      return { sent: true, to: u.email };
+    } catch (e) { auth.log('mail_failed', { userId: u.id, email: u.email, detail: e.message }); return { sent: false, reason: 'send_failed', detail: e.message }; }
+  };
+  const platform = () => ({ emailVerification: auth.verificationRequired() ? 'required' : 'off', mailReady: mail.mode === 'webhook', registration: auth.registrationOpen() ? 'open' : 'closed', maxConcurrentBuilds: auth.getSetting('maxConcurrentBuilds', 4), defaultLimits: auth.defaultLimits() });
   const send = (res, code, body, headers = {}) => {
     res.writeHead(code, { ...SECURITY_HEADERS, ...headers });
     res.end(body);
@@ -230,9 +243,22 @@ function createApp({
       try {
         const u = await auth.register({ email: b.email, name: b.name, password: b.password, lang: b.lang });
         auth.log('register', { userId: u.id, email: u.email, ip });
+        const activation = auth.verificationRequired() ? await sendActivation(req, u) : null;
         const s = auth.createSession(u.id, ip, req.headers['user-agent']);
-        return json(res, 201, { user: u }, { 'set-cookie': setSession(s.token, s.maxAge) });
+        return json(res, 201, { user: u, ...(activation ? { activation } : {}) }, { 'set-cookie': setSession(s.token, s.maxAge) });
       } catch (e) { return fail(res, e); }
+    }
+    if (p === '/api/auth/verify' && m === 'POST') {
+      const b = await body(req, 16 * 1024);
+      const r = limiter.hit(`verify-ip:${ip}`, 30, 3600000); if (!r.ok) return limited(res, r, 'activation attempts');
+      try { const u = auth.verifyEmail(b.token); auth.log('email_verified', { userId: u.id, email: u.email, ip }); return json(res, 200, { ok: true, email: u.email }); }
+      catch (e) { return fail(res, e); }
+    }
+    if (p === '/api/auth/verify/resend' && m === 'POST') {
+      if (!user) return json(res, 401, { error: 'Please sign in.', code: 'auth_required' });
+      if (user.emailVerified !== false) return json(res, 200, { ok: true, already: true });
+      const r = limiter.hit(`verify-resend:${user.id}`, 3, 3600000); if (!r.ok) return limited(res, r, 'activation emails');
+      return json(res, 200, { ok: true, activation: await sendActivation(req, user) });
     }
     if (p === '/api/auth/login' && m === 'POST') {
       const b = await body(req, 64 * 1024);
@@ -528,6 +554,7 @@ function createApp({
     }
     if (p === '/api/subscriptions' && m === 'POST') {
       if (!needUser()) return;
+      try { auth.requireVerified(user); } catch (e) { return fail(res, e); }
       const b = await body(req, 16 * 1024);
       const r = limiter.hit(`sub:${user.id}`, 10, 3600000); if (!r.ok) return limited(res, r, 'subscription requests');
       try { return json(res, 201, await billing.request(user, { planId: String(b.planId || ''), payerNote: b.note })); } catch (e) { return fail(res, e); }
@@ -672,6 +699,11 @@ function createApp({
           return json(res, 200, u);
         } catch (e) { return fail(res, e); }
       }
+      if ((mm = p.match(/^\/api\/admin\/users\/(u[0-9a-f]{16})\/(verify|activation)$/)) && m === 'POST') {
+        const u = auth.get(mm[1]); if (!u) return json(res, 404, { error: 'not found', code: 'not_found' });
+        if (mm[2] === 'verify') { const v = auth.setVerified(u.id, true); auth.log('email_verified_by_admin', { userId: u.id, email: u.email, ip, detail: { by: actor } }); return json(res, 200, v); }
+        return json(res, 200, { activation: await sendActivation(req, u) });
+      }
       if ((mm = p.match(/^\/api\/admin\/users\/(u[0-9a-f]{16})$/)) && m === 'DELETE') {
         // Delete a subscriber: account, sign-ins, own key, subscriptions, projects, published apps, backups, memory.
         // Invoices are kept as financial records. Administrators must be demoted first; nobody deletes their own account here.
@@ -732,6 +764,7 @@ function createApp({
       if (p === '/api/admin/platform' && m === 'PUT') {
         const b = await body(req, 16 * 1024);
         if (b.registration !== undefined) auth.setSetting('registration', b.registration === 'closed' ? 'closed' : 'open');
+        if (b.emailVerification !== undefined) auth.setSetting('emailVerification', b.emailVerification === 'off' ? 'off' : 'required');
         if (b.maxConcurrentBuilds !== undefined) auth.setSetting('maxConcurrentBuilds', Math.max(1, Math.min(100, Math.floor(+b.maxConcurrentBuilds || 1))));
         if (b.defaultLimits !== undefined) auth.setSetting('defaultLimits', cleanLimits(b.defaultLimits || {}));
         auth.log('platform_updated', { ip, detail: { by: actor, ...b } });

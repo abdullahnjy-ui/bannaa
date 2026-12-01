@@ -31,7 +31,7 @@ async function setup() {
   await new Promise((r) => host.server.listen(0, '127.0.0.1', r));
   await new Promise((r) => host.internal.listen(0, '127.0.0.1', r));
   const H = `http://127.0.0.1:${host.server.address().port}`;
-  const app = createApp({
+  const app = createApp({ emailVerification: 'off',
     models: [{ id: 'claude', type: 'external', kind: 'anthropic', baseUrl: ext.url, model: 'x', apiKeyEnv: 'K' }], dataDir, webDir: path.resolve(__dirname, '..', '..', 'web'), env: { K: 'k' }, healthLoop: false,
     bootstrapAdmin: { ...ADMIN, name: 'Admin' },
     cloud: { appsDomain: 'apps.test', platformDomain: 'bannaa.test', appHostUrl: H, appHostInternalUrl: `http://127.0.0.1:${host.internal.address().port}` },

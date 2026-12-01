@@ -243,6 +243,8 @@ td.act{white-space:nowrap;text-align:end}
   .pcard .pm .sub{color:var(--mute);font-size:13px}
   .pcard .pa{display:flex;gap:6px;flex-wrap:wrap;padding:0 14px 14px;margin-top:auto}
   .btn.danger{color:var(--bad)} .btn.danger:hover{border-color:var(--bad)}
+  .vbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 22px;background:#2a2108;border-bottom:1px solid #5a4510;color:#fcd98a;font-size:14px}
+  .vbar span{margin-inline-end:auto}
 </style>
 </head>
 <body>
@@ -313,6 +315,11 @@ td.act{white-space:nowrap;text-align:end}
     <span class="chip engc" id="engChip"><svg class="ic sm"><use href="#i-bolt"/></svg><span>بناء الآلي</span></span>
     <span class="chip" id="whoChip" hidden><svg class="ic sm"><use href="#i-user"/></svg><span></span></span>
   </header>
+  <div class="vbar" id="verifyBar" role="status" hidden>
+    <svg class="ic sm"><use href="#i-mail"/></svg>
+    <span id="verifyT"></span>
+    <button class="btn sm" type="button" id="verifyResend"><svg class="ic sm"><use href="#i-send"/></svg>أعد إرسال رسالة التفعيل</button>
+  </div>
 
   <!-- ================= build ================= -->
   <section class="view" id="v-build" aria-label="البناء">
@@ -570,6 +577,9 @@ function paintMe() {
   // the advanced editor is the administrator's workspace; subscribers use «مشاريعي»
   const adm = !!(ME && ME.role === "admin"); $("navEditor").hidden = !adm; $("dashEditor").hidden = !adm;
   $("whoChip").hidden = !ME; if (ME) $("whoChip").lastChild.textContent = ME.name || ME.email;
+  const unverified = !!(ME && ME.role !== "admin" && ME.emailVerified === false);
+  $("verifyBar").hidden = !unverified;
+  if (unverified) $("verifyT").textContent = "فعّل حسابك: أرسلنا رسالة تفعيل إلى " + ME.email + ". افتح الرابط الذي فيها لتبدأ البناء والاشتراك. (تفقّد مجلد الرسائل غير المرغوبة أيضاً)";
   $("goBtn").disabled = !ME;
 }
 document.querySelectorAll(".acct .tabs button").forEach((b) => b.onclick = () => {
@@ -583,8 +593,12 @@ $("authForm").onsubmit = async (ev) => {
   try {
     const body = { email: $("aEmail").value.trim(), password: $("aPass").value };
     if (authTab === "register") body.name = $("aName").value.trim() || body.email.split("@")[0];
-    await api(authTab === "register" ? "/api/auth/register" : "/api/auth/login", { method: "POST", body });
-    $("aPass").value = ""; await loadMe(); toast(authTab === "register" ? "أُنشئ حسابك وسُجّل دخولك" : "تم تسجيل الدخول");
+    const r = await api(authTab === "register" ? "/api/auth/register" : "/api/auth/login", { method: "POST", body });
+    $("aPass").value = ""; await loadMe();
+    if (authTab !== "register") toast("تم تسجيل الدخول");
+    else if (!r.activation) toast("أُنشئ حسابك وسُجّل دخولك");
+    else if (r.activation.sent) toast("أُنشئ حسابك. أرسلنا رسالة تفعيل إلى " + r.activation.to + " — افتحها لتفعيل حسابك.");
+    else toast("أُنشئ حسابك، لكن تعذّر إرسال رسالة التفعيل الآن. سيفعّل المدير حسابك، أو اطلب الرسالة لاحقاً من الشريط في الأعلى.");
   } catch (e) { toast(e.message); }
 };
 $("navOut").onclick = async () => { try { await api("/api/auth/logout", { method: "POST", body: {} }); } catch (e) {} ME = null; paintMe(); newApp(); if (location.hash === "#dashboard") loadDashboard(); toast("تم تسجيل الخروج"); };
@@ -1207,6 +1221,19 @@ $("forgotForm").onsubmit = async (ev) => {
   catch (e) { toast(e.message); }
 };
 const RESET = new URLSearchParams(location.search).get("reset");
+const VERIFY = new URLSearchParams(location.search).get("verify");
+$("verifyResend").onclick = async (ev) => { const b = ev.currentTarget; b.disabled = true;
+  try { const r = await api("/api/auth/verify/resend", { method: "POST", body: {} });
+    if (r.already) { toast("حسابك مفعّل"); await loadMe(); }
+    else if (r.activation && r.activation.sent) toast("أُرسلت رسالة تفعيل جديدة إلى " + r.activation.to);
+    else toast("تعذّر إرسال الرسالة الآن. تواصل مع إدارة المنصة لتفعيل حسابك."); }
+  catch (e) { toast(e.message); } finally { b.disabled = false; } };
+async function handleVerifyLink() {
+  if (!VERIFY) return;
+  history.replaceState(null, "", location.pathname + location.hash); // the link is single-use: do not keep it in the address bar
+  try { const r = await api("/api/auth/verify", { method: "POST", body: { token: VERIFY } }); toast("فُعّل حسابك (" + r.email + "). يمكنك الآن البناء والاشتراك."); }
+  catch (e) { toast(e.message); }
+}
 $("resetForm").onsubmit = async (ev) => {
   ev.preventDefault();
   if ($("rPass").value !== $("rPass2").value) return toast("كلمتا المرور غير متطابقتين");
@@ -1251,7 +1278,7 @@ async function loadMembers() {
     const days = h("input", { type: "number", min: "1", max: "3660", placeholder: "المدة", title: "المدة بالأيام (فارغة = مدة الباقة)", "aria-label": "المدة بالأيام", style: "width:78px" });
     const self = ME && u.id === ME.id;
     return h("tr", { class: "mrow" },
-      h("td", {}, h("div", { class: "nm" }, u.name || "—", u.role === "admin" ? h("span", { class: "badge2 adm" }, "مدير") : null, u.status !== "active" ? h("span", { class: "badge2 off" }, "موقوف") : null, u.ownKey ? h("span", { class: "badge2", title: "أضاف مفتاح Anthropic الخاص به" }, "🔑 مفتاح خاص") : null), h("div", { class: "sub", dir: "auto" }, u.email)),
+      h("td", {}, h("div", { class: "nm" }, u.name || "—", u.role === "admin" ? h("span", { class: "badge2 adm" }, "مدير") : null, u.status !== "active" ? h("span", { class: "badge2 off" }, "موقوف") : null, u.emailVerified === false ? h("span", { class: "badge2 off", title: "لم يفتح رابط التفعيل بعد" }, "البريد غير مفعّل") : null, u.ownKey ? h("span", { class: "badge2", title: "أضاف مفتاح Anthropic الخاص به" }, "🔑 مفتاح خاص") : null), h("div", { class: "sub", dir: "auto" }, u.email)),
       h("td", {}, u.plan ? [h("div", {}, u.plan.name), h("div", { class: "sub" }, "حتى " + dateAr(u.plan.expires) + " (" + ar(u.plan.daysLeft, "يوم واحد", "يومان", "أيام", "يوماً") + ")")]
         : u.pending ? h("div", { class: "sub" }, "طلب بانتظار التأكيد: " + u.pending.planName) : h("span", { class: "sub" }, "بدون باقة")),
       h("td", { class: "sub" }, ago(u.lastLogin || u.created)),
@@ -1274,6 +1301,9 @@ async function loadMembers() {
             }
           } catch (e) { toast(e.message); }
           b.disabled = false; } }, icon("i-mail"), "إرسال رابط كلمة المرور"),
+        u.emailVerified === false ? h("button", { class: "btn sm ghost", type: "button", title: "يرسل رسالة التفعيل مرة أخرى إلى " + u.email, onclick: async (ev) => { const b = ev.currentTarget; b.disabled = true;
+          try { const r = await api("/api/admin/users/" + u.id + "/activation", { method: "POST", body: {} }); toast(r.activation.sent ? "أُرسلت رسالة التفعيل إلى " + u.email : r.activation.reason === "mail_not_configured" ? "البريد غير مُعدّ بعد (البريد والإعدادات)، فلم تُرسل رسالة." : "تعذّر الإرسال: " + (r.activation.detail || "")); } catch (e) { toast(e.message); } b.disabled = false; } }, icon("i-send"), "إرسال رسالة التفعيل") : null,
+        u.emailVerified === false ? h("button", { class: "btn sm ghost", type: "button", title: "تفعيل الحساب يدوياً دون رسالة", onclick: async () => { try { await api("/api/admin/users/" + u.id + "/verify", { method: "POST", body: {} }); toast("فُعّل حساب " + (u.name || u.email)); loadMembers(); } catch (e) { toast(e.message); } } }, icon("i-check"), "تفعيل يدوي") : null,
         self || u.role === "admin" ? null : h("button", { class: "btn sm ghost danger", type: "button", title: "حذف المشترك نهائياً مع مشاريعه وتطبيقاته المنشورة", onclick: async (ev) => {
           const b = ev.currentTarget;
           if (b.dataset.sure !== "1") { b.dataset.sure = "1"; b.lastChild.textContent = "اضغط مرة أخرى: حذف نهائي"; setTimeout(() => { b.dataset.sure = ""; b.lastChild.textContent = "حذف المشترك"; }, 4000); return; }
@@ -1312,6 +1342,7 @@ async function loadSettings() {
       : h("span", { class: "badline" }, "البريد غير مفعّل: الرسائل (استعادة كلمة المرور، الاشتراكات) تُحفظ على الخادم ولا تصل لأحد.");
   const reg = h("select", {}, h("option", { value: "open" }, "مفتوح: أي زائر ينشئ حساباً"), h("option", { value: "closed" }, "مغلق: أنت تضيف الحسابات")); reg.value = pf.registration;
   const conc = h("input", { type: "number", min: "1", max: "100", value: pf.maxConcurrentBuilds });
+  const ver = h("select", {}, h("option", { value: "required" }, "مطلوب: يفعّل المشترك بريده قبل البناء والاشتراك"), h("option", { value: "off" }, "غير مطلوب")); ver.value = pf.emailVerification || "required";
   box.replaceChildren(
     h("div", { class: "card", style: "margin-bottom:18px" }, h("h3", {}, icon("i-mail"), "إرسال البريد"),
       h("div", { class: "set" },
@@ -1332,8 +1363,10 @@ async function loadSettings() {
       h("div", { class: "set" },
         h("label", {}, "التسجيل في المنصة", reg),
         h("label", {}, "أقصى عدد عمليات بناء في الوقت نفسه (لكل المنصة)", conc),
+        h("label", {}, "تفعيل البريد للمشتركين الجدد", ver),
+        pf.emailVerification !== "off" && !pf.mailReady ? h("div", { class: "full" }, h("span", { class: "badline" }, "تنبيه: التفعيل مطلوب لكن البريد غير مُعدّ، فلن تصل رسائل التفعيل. أعدّ البريد أعلاه، أو فعّل المشتركين يدوياً من قائمة المشتركين.")) : null,
         h("div", { class: "full" }, h("button", { class: "btn pri", type: "button", onclick: async (ev) => { const b = ev.currentTarget; b.disabled = true;
-          try { await api("/api/admin/platform", { method: "PUT", body: { registration: reg.value, maxConcurrentBuilds: +conc.value } }); toast("حُفظت إعدادات المنصة"); loadSettings(); } catch (e) { toast(e.message); b.disabled = false; } } }, icon("i-check"), "حفظ"))),
+          try { await api("/api/admin/platform", { method: "PUT", body: { registration: reg.value, maxConcurrentBuilds: +conc.value, emailVerification: ver.value } }); toast("حُفظت إعدادات المنصة"); loadSettings(); } catch (e) { toast(e.message); b.disabled = false; } } }, icon("i-check"), "حفظ"))),
       h("p", { class: "note" }, "إعدادات الاشتراك والدفع (اشتراط الاشتراك، تعليمات الدفع، التذكير) في تبويب «الباقات والطلبات». النماذج والأمان والسجلات في «الإعدادات المتقدمة»."))
   );
 }
@@ -1355,7 +1388,7 @@ setMode();
     MODE = "server";
     // projects never live in this browser on the platform's site; remove copies older pages may have left behind
     try { localStorage.removeItem(LKEY); localStorage.removeItem("bannaa.v2"); } catch (e) { /* storage blocked */ }
-    loadEngines(); await loadMe(); if (RESET) showAuthForm("reset");
+    loadEngines(); await handleVerifyLink(); await loadMe(); if (RESET) showAuthForm("reset");
   } else if (inClaude) { MODE = "local"; await initLocal(); }
   else { toast("تعذّر الاتصال بخادم المنصة. أعد تحميل الصفحة بعد قليل."); return; }
   route();
