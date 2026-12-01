@@ -22,19 +22,40 @@ class Mailer {
     return s.url ? { url: s.url, auth: s.auth || '', from: s.from || '', source: 'settings' } : { url: '', auth: '', from: '', source: 'none' };
   }
   get mode() { return this.config().url ? 'webhook' : 'outbox'; }
+  /** Resend needs "Authorization: Bearer <key>" and a sender; fix the two most common setting mistakes. */
+  static normalize(c) {
+    const out = { ...c };
+    const key = String(out.auth || '').trim();
+    if (key && !/\s/.test(key)) out.auth = 'Bearer ' + key;          // a bare key pasted without "Bearer "
+    else out.auth = key;
+    if (/resend\.com/i.test(out.url || '') && !String(out.from || '').trim()) out.from = 'Bannaa <onboarding@resend.dev>';
+    return out;
+  }
+  /** The provider's answer in plain Arabic, so the administrator knows what to change. */
+  static explain(status, detail) {
+    const d = String(detail || '');
+    if (status === 401 || /api key is invalid|invalid api key|missing api key/i.test(d)) return 'مفتاح Resend غير صحيح أو ناقص. انسخ المفتاح (يبدأ بـ re_) من resend.com ← API Keys والصقه كما هو.';
+    if (/only send testing emails to your own email/i.test(d) || (status === 403 && /testing emails/i.test(d))) return 'Resend يسمح الآن بالإرسال إلى بريدك المسجّل عنده فقط. لإرسال للمشتركين أضف نطاقك (دومين) في resend.com ← Domains وتحقّق منه، ثم ضع في «المرسِل» بريداً من هذا النطاق.';
+    if (/domain is not verified|not verified/i.test(d)) return 'نطاق بريد «المرسِل» غير متحقَّق منه في Resend. تحقّق منه في resend.com ← Domains، أو اترك «المرسِل» فارغاً مؤقتاً.';
+    if (/from/i.test(d) && (status === 422 || status === 400)) return 'عنوان «المرسِل» غير صالح. اكتبه بالشكل: Bannaa <noreply@نطاقك>، أو اتركه فارغاً.';
+    if (status === 429) return 'تجاوزت حد الإرسال في Resend مؤقتاً. حاول بعد دقيقة.';
+    if (status >= 500) return 'خادم Resend لا يستجيب الآن. حاول لاحقاً.';
+    return '';
+  }
   async send(msg) {
-    const c = this.config();
+    const c = Mailer.normalize(this.config());
     if (c.url) {
       const res = await fetch(c.url, {
         method: 'POST',
         headers: { 'content-type': 'application/json', ...(c.auth ? { authorization: c.auth } : {}) },
         body: JSON.stringify(c.from && !msg.from ? { from: c.from, ...msg } : msg),
         signal: AbortSignal.timeout(10000),
-      });
+      }).catch((err) => { const e = new Error('تعذّر الاتصال بمزوّد البريد. تأكد من العنوان: https://api.resend.com/emails — ' + err.message); e.status = 0; throw e; });
       if (!res.ok) {
         // the provider's own explanation (never contains the key) helps the administrator fix the settings
         const detail = (await res.text().catch(() => '')).slice(0, 300);
-        const e = new Error(`mail provider HTTP ${res.status}${detail ? ': ' + detail : ''}`); e.status = res.status; throw e;
+        const ar = Mailer.explain(res.status, detail);
+        const e = new Error(`${ar ? ar + ' — ' : ''}mail provider HTTP ${res.status}${detail ? ': ' + detail : ''}`); e.status = res.status; e.arabic = ar; throw e;
       }
       return { mode: 'webhook' };
     }
