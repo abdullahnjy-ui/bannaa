@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>إدارة المنصة — منصة البناء الذكي</title>
+<title>إدارة المنصة — بنّاء</title>
 <link rel="stylesheet" href="/css/app.css">
 </head>
 <body>
@@ -22,7 +22,7 @@
     active: '/admin.html',
     user,
     title: 'إدارة المنصة',
-    subtitle: 'المستخدمون، الاشتراكات، الخطط، وسجل التدقيق.',
+    subtitle: 'المستخدمون، الاشتراكات، الباقات، وسجل التدقيق.',
   });
 
   body.innerHTML = `
@@ -32,7 +32,7 @@
     <div class="tabs mt-2" id="tabs">
       <button type="button" data-tab="subs" class="active">الاشتراكات <span id="pending-dot"></span></button>
       <button type="button" data-tab="users">المستخدمون</button>
-      <button type="button" data-tab="plans">الخطط</button>
+      <button type="button" data-tab="plans">الباقات</button>
       <button type="button" data-tab="audit">سجل التدقيق</button>
     </div>
     <div id="tab-body"></div>`;
@@ -55,8 +55,9 @@
     document.getElementById('stats').innerHTML = [
       { label: 'المستخدمون', value: d.users.total,
         hint: d.users.verified + ' مؤكد (' + d.users.verificationRate + '%)', cls: 'accent' },
-      { label: 'المشاريع النشطة', value: d.projects.active,
-        hint: d.projects.inProgress + ' قيد التنفيذ', cls: '' },
+      { label: 'بريد غير مؤكد', value: d.users.unverified,
+        hint: d.users.unverified > 0 ? 'لم يكملوا التسجيل' : 'الجميع مؤكد',
+        cls: d.users.unverified > 0 ? 'bad' : 'good' },
       { label: 'اشتراكات نشطة', value: d.subscriptions.active,
         hint: d.subscriptions.expiringSoon + ' تنتهي خلال أسبوع',
         cls: d.subscriptions.expiringSoon > 0 ? 'bad' : 'good' },
@@ -75,6 +76,14 @@
     }
 
     document.getElementById('stats').insertAdjacentHTML('afterend', `
+      ${(d.unenforcedLimits && d.unenforcedLimits.length)
+        ? `<div class="alert error mt-2">
+             <strong>تحذير: حدود غير مفروضة فعلياً.</strong><br>
+             لا يوجد عدّاد مُسجَّل لهذه الأبعاد، فتُحتسب صفراً ولا تمنع التجاوز:
+             <strong>${d.unenforcedLimits.map((k) => S.escapeHtml(S.label('limit', k))).join('، ')}</strong><br>
+             <span class="small">اربطها بنماذجك في قسم "ربط عدّادات الاستهلاك" في server.js.</span>
+           </div>`
+        : '<div class="alert success mt-2">كل حدود الباقات مربوطة بعدّادات فعلية.</div>'}
       <div class="grid cols-3 mt-2">
         <div class="card">
           <div class="card-head"><h3>المستخدمون حسب الدور</h3></div>
@@ -83,14 +92,20 @@
               <span>${S.escapeHtml(S.label('role', role))}</span>
               <span class="num bold">${count}</span>
             </div>`).join('')}
+          <div class="flex between small" style="padding:5px 0;border-top:1px solid var(--line);margin-top:6px">
+            <span>جديد خلال 30 يوماً</span><span class="num bold">${d.users.new30d}</span>
+          </div>
+          <div class="flex between small" style="padding:5px 0">
+            <span>حسابات موقوفة</span><span class="num bold">${d.users.suspended}</span>
+          </div>
         </div>
         <div class="card">
-          <div class="card-head"><h3>المناقصات</h3></div>
-          ${Object.entries(d.tenders.byStatus).map(([status, count]) => `
+          <div class="card-head"><h3>الاشتراكات حسب الحالة</h3></div>
+          ${Object.entries(d.subscriptions.byStatus).map(([status, count]) => `
             <div class="flex between small" style="padding:5px 0">
-              <span>${S.escapeHtml(S.label('tenderStatus', status))}</span>
+              <span>${S.escapeHtml(S.label('subscriptionStatus', status))}</span>
               <span class="num bold">${count}</span>
-            </div>`).join('') || '<p class="muted small mb-0">لا توجد مناقصات.</p>'}
+            </div>`).join('') || '<p class="muted small mb-0">لا توجد اشتراكات.</p>'}
         </div>
         <div class="card">
           <div class="card-head"><h3>ملخص مالي</h3></div>
@@ -98,14 +113,10 @@
             <span>إجمالي المدفوعات المسجّلة</span>
             <span class="money bold">${d.revenue.totalFormatted}</span>
           </div>
-          <div class="flex between small" style="padding:5px 0">
-            <span>متوسط عرض السعر</span>
-            <span class="money bold">${S.formatSAR(d.bids.averageAmount, { decimals: 0 })}</span>
-          </div>
-          <div class="flex between small" style="padding:5px 0">
-            <span>إجمالي العروض</span>
-            <span class="num bold">${d.bids.total}</span>
-          </div>
+          <p class="tiny faint mt-2 mb-0">
+            المبالغ تُسجَّل يدوياً عند تفعيل كل اشتراك، فهي تعكس ما أدخلته الإدارة
+            لا ما حصّلته بوابة دفع.
+          </p>
         </div>
       </div>`);
   } catch {
@@ -141,7 +152,7 @@
         ${items.length === 0
           ? S.emptyState('لا توجد اشتراكات بهذه الحالة.', { icon: '⭐' })
           : `<div class="table-wrap"><table>
-              <thead><tr><th>المستخدم</th><th>الخطة</th><th>الدفع</th>
+              <thead><tr><th>المستخدم</th><th>الباقة</th><th>الدفع</th>
                 <th>تاريخ الطلب</th><th>الحالة</th><th></th></tr></thead>
               <tbody>${items.map((s) => `
                 <tr>
@@ -374,19 +385,19 @@
       const res = await S.api.get('/api/admin/plans');
       plans = res.data || [];
     } catch {
-      tabBody.innerHTML = '<div class="alert error">تعذّر تحميل الخطط.</div>';
+      tabBody.innerHTML = '<div class="alert error">تعذّر تحميل الباقات.</div>';
       return;
     }
 
     tabBody.innerHTML = `
       <div class="card">
-        <div class="card-head"><h3>خطط الاشتراك</h3></div>
+        <div class="card-head"><h3>باقات الاشتراك</h3></div>
         <div class="alert small">
-          تعديل خطة لا يؤثر على المشتركين الحاليين: كل اشتراك يحفظ نسخة من حدود الخطة
+          تعديل باقة لا يؤثر على المشتركين الحاليين: كل اشتراك يحفظ نسخة من حدود الباقة
           وقت الاشتراك.
         </div>
         <div class="table-wrap"><table>
-          <thead><tr><th>الخطة</th><th>السعر</th><th>المدة</th>
+          <thead><tr><th>الباقة</th><th>السعر</th><th>المدة</th>
             <th>الحدود</th><th>مشتركون</th><th>الحالة</th><th></th></tr></thead>
           <tbody>${plans.map((p) => `
             <tr>
@@ -398,9 +409,10 @@
               <td class="money">${p.priceSAR === 0 ? 'مجاناً' : S.formatSAR(p.priceSAR, { decimals: 0 })}</td>
               <td class="num small">${p.durationDays > 0 ? p.durationDays + ' يوم' : 'مفتوحة'}</td>
               <td class="tiny faint">
-                مشاريع: <span class="num">${p.limits.projects === -1 ? '∞' : p.limits.projects}</span> ·
-                مناقصات: <span class="num">${p.limits.tenders === -1 ? '∞' : p.limits.tenders}</span> ·
-                عروض/شهر: <span class="num">${p.limits.bidsPerMonth === -1 ? '∞' : p.limits.bidsPerMonth}</span>
+                تطبيقات: <span class="num">${p.limits.apps === -1 ? '∞' : p.limits.apps}</span> ·
+                توليد/شهر: <span class="num">${p.limits.aiCallsPerMonth === -1 ? '∞' : p.limits.aiCallsPerMonth}</span> ·
+                نشر/شهر: <span class="num">${p.limits.deploymentsPerMonth === -1 ? '∞' : p.limits.deploymentsPerMonth}</span> ·
+                وصف: <span class="num">${p.limits.promptChars === -1 ? '∞' : p.limits.promptChars}</span>
               </td>
               <td class="num bold">${p.activeSubscribers}</td>
               <td>${p.isActive ? '<span class="badge green">نشطة</span>' : '<span class="badge">معطّلة</span>'}</td>

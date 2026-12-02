@@ -21,7 +21,7 @@ const { attachSubscription, computeUsage } = require('../middleware/subscription
 
 const { User, Plan, Subscription, AuditLog, Notification } = require('../models');
 const { passwordRule } = require('../domain/schema');
-const { ROLES, SUBSCRIPTION_STATUS, values } = require('../domain/constants');
+const { ROLES, SUBSCRIPTION_STATUS } = require('../domain/constants');
 const mailer = require('../utils/mailer');
 const subDomain = require('../domain/subscription');
 const { actionsForRole } = require('../domain/permissions');
@@ -82,6 +82,7 @@ async function grantDefaultPlan(user) {
         priceSAR: plan.priceSAR,
         durationDays: plan.durationDays,
         limits: plan.limits?.toObject ? plan.limits.toObject() : plan.limits,
+        features: plan.features?.toObject ? plan.features.toObject() : plan.features,
       },
       status: SUBSCRIPTION_STATUS.ACTIVE,
       startsAt: now,
@@ -111,23 +112,18 @@ const registerRules = {
   email: { type: 'email', required: true, labelAr: 'البريد الإلكتروني' },
   password: passwordRule,
   phone: { type: 'phone', labelAr: 'رقم الجوال' },
-  // `role` is accepted but admin is never assignable from a public endpoint.
-  role: {
-    type: 'enum',
-    values: values(ROLES).filter((r) => r !== ROLES.ADMIN),
-    default: ROLES.CLIENT,
-    labelAr: 'نوع الحساب',
-  },
   city: { type: 'string', max: 60, labelAr: 'المدينة' },
-  companyName: { type: 'string', max: 200, labelAr: 'اسم الشركة' },
+  companyName: { type: 'string', max: 200, labelAr: 'جهة العمل' },
 };
+// الدور لا يُقبل من هذه النقطة إطلاقاً: كل تسجيل جديد يكون `user`،
+// والترقية إلى مشرف تمرّ عبر لوحة الإدارة فقط.
 
 authRouter.post(
   '/register',
   authLimiter,
   validateBody(registerRules),
   asyncHandler(async (req, res) => {
-    const { name, email, password, phone, role, city, companyName } = req.body;
+    const { name, email, password, phone, city, companyName } = req.body;
 
     const existing = await User.findOne({ email });
 
@@ -170,7 +166,7 @@ authRouter.post(
       email,
       password,
       phone: phone || null,
-      role,
+      role: ROLES.USER,
       city: city || null,
       companyName: companyName || null,
       isVerified: false,

@@ -28,12 +28,18 @@ const subscriptionSchema = new mongoose.Schema(
       priceSAR: Number,
       durationDays: Number,
       limits: {
-        projects: Number,
-        tenders: Number,
-        bidsPerMonth: Number,
-        teamMembers: Number,
-        purchaseOrders: Number,
+        apps: Number,
+        aiCallsPerMonth: Number,
+        deploymentsPerMonth: Number,
+        promptChars: Number,
         storageMB: Number,
+        teamMembers: Number,
+      },
+      features: {
+        customDomain: Boolean,
+        privateApps: Boolean,
+        removeBranding: Boolean,
+        priorityQueue: Boolean,
       },
     },
 
@@ -69,10 +75,11 @@ const subscriptionSchema = new mongoose.Schema(
     // Usage counters are recomputed from the collections; these are a cache
     // for fast dashboard rendering.
     usageCache: {
-      projects: { type: Number, default: 0 },
-      tenders: { type: Number, default: 0 },
-      bidsThisMonth: { type: Number, default: 0 },
-      purchaseOrders: { type: Number, default: 0 },
+      apps: { type: Number, default: 0 },
+      aiCallsPerMonth: { type: Number, default: 0 },
+      deploymentsPerMonth: { type: Number, default: 0 },
+      teamMembers: { type: Number, default: 0 },
+      storageMB: { type: Number, default: 0 },
       updatedAt: { type: Date, default: null },
     },
 

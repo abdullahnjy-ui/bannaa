@@ -218,56 +218,31 @@
   // --------------------------------------------------------- Arabic labels --
 
   const LABELS = {
-    role: {
-      client: 'مالك مشروع', contractor: 'مقاول', engineer: 'مهندس استشاري',
-      supplier: 'مورّد', admin: 'مشرف',
-    },
-    projectStatus: {
-      draft: 'مسودة', planning: 'قيد التخطيط', tendering: 'في مرحلة المناقصة',
-      in_progress: 'قيد التنفيذ', on_hold: 'متوقف مؤقتاً', completed: 'مكتمل', cancelled: 'ملغي',
-    },
-    projectType: {
-      residential: 'سكني', commercial: 'تجاري', industrial: 'صناعي',
-      infrastructure: 'بنية تحتية', renovation: 'ترميم وتجديد',
-    },
-    tenderStatus: {
-      draft: 'مسودة', open: 'مفتوحة', closed: 'مغلقة',
-      awarded: 'تم الترسية', cancelled: 'ملغاة',
-    },
-    bidStatus: {
-      submitted: 'مُقدَّم', shortlisted: 'قائمة مختصرة', awarded: 'تمت الترسية',
-      rejected: 'مرفوض', withdrawn: 'مسحوب',
-    },
-    taskStatus: {
-      todo: 'لم تبدأ', in_progress: 'قيد التنفيذ', review: 'قيد المراجعة',
-      done: 'منجزة', blocked: 'معطّلة',
-    },
-    phaseStatus: {
-      not_started: 'لم تبدأ', in_progress: 'قيد التنفيذ',
-      completed: 'مكتملة', on_hold: 'متوقفة',
-    },
-    priority: { low: 'منخفضة', medium: 'متوسطة', high: 'عالية', urgent: 'عاجلة' },
+    role: { user: 'مستخدم', admin: 'مشرف' },
     subscriptionStatus: {
       pending: 'بانتظار التفعيل', active: 'نشط', expired: 'منتهي',
       cancelled: 'ملغي', rejected: 'مرفوض',
     },
-    poStatus: {
-      draft: 'مسودة', sent: 'مُرسل', confirmed: 'مؤكد',
-      partially_received: 'مستلم جزئياً', received: 'مستلم', cancelled: 'ملغي',
+    accessState: {
+      no_subscription: 'لا يوجد اشتراك', pending: 'بانتظار التفعيل',
+      rejected: 'مرفوض', cancelled: 'ملغي', active: 'نشط',
+      grace: 'مهلة سماح', expired: 'منتهي',
     },
-    health: {
-      on_track: 'يسير حسب الخطة', at_risk: 'معرّض للتأخير',
-      delayed: 'متأخر', completed: 'مكتمل', not_started: 'لم يبدأ',
+    limit: {
+      apps: 'التطبيقات',
+      aiCallsPerMonth: 'طلبات التوليد شهرياً',
+      deploymentsPerMonth: 'عمليات النشر شهرياً',
+      promptChars: 'طول الوصف (حرف)',
+      storageMB: 'مساحة التخزين (ميجابايت)',
+      teamMembers: 'أعضاء الفريق',
     },
-    unit: {
-      m: 'متر طول', m2: 'متر مربع', m3: 'متر مكعب', ton: 'طن', kg: 'كجم',
-      bag: 'كيس', pcs: 'عدد', ls: 'مقطوعية', hour: 'ساعة', day: 'يوم', truck: 'نقلة',
+    feature: {
+      customDomain: 'نطاق خاص', privateApps: 'تطبيقات خاصة',
+      removeBranding: 'إزالة علامة المنصة', priorityQueue: 'أولوية في التوليد',
     },
-    materialCategory: {
-      concrete: 'خرسانة', steel: 'حديد تسليح', blocks: 'بلوك', cement: 'أسمنت',
-      aggregate: 'ركام ورمل', finishes: 'تشطيبات', electrical: 'كهرباء',
-      plumbing: 'سباكة', hvac: 'تكييف', doors_windows: 'أبواب ونوافذ',
-      insulation: 'عزل', other: 'أخرى',
+    paymentMethod: {
+      bank_transfer: 'تحويل بنكي', cash: 'نقداً', cheque: 'شيك',
+      free: 'مجاني', other: 'أخرى',
     },
   };
 
@@ -275,16 +250,12 @@
     return LABELS[group]?.[value] || value || '—';
   }
 
-  // Badge colour per status value.
+  // لون الشارة حسب القيمة.
   const BADGE_TONE = {
-    completed: 'green', active: 'green', awarded: 'green', done: 'green',
-    received: 'green', confirmed: 'green', on_track: 'green',
-    in_progress: 'navy', open: 'navy', submitted: 'navy',
-    planning: 'navy', tendering: 'navy', sent: 'navy', review: 'navy',
-    shortlisted: 'amber', pending: 'amber', on_hold: 'amber', at_risk: 'amber',
-    partially_received: 'amber', draft: '', not_started: '', todo: '',
-    cancelled: 'red', rejected: 'red', expired: 'red', blocked: 'red',
-    delayed: 'red', withdrawn: 'red', closed: '',
+    active: 'green',
+    pending: 'amber', grace: 'amber',
+    cancelled: 'red', rejected: 'red', expired: 'red',
+    no_subscription: '',
   };
 
   function badge(group, value) {
@@ -344,20 +315,15 @@
 
   // ------------------------------------------------------------------- nav --
 
+  // التنقل: صفحات هذا النظام فقط. "تطبيقاتي" و"البناء" تعود إلى منصتك.
   const NAV_ITEMS = [
-    { href: '/dashboard.html', label: 'لوحة التحكم', icon: '▦', roles: '*' },
-    { group: 'المشاريع' },
-    { href: '/projects.html', label: 'المشاريع', icon: '🏗', roles: '*' },
-    { href: '/tenders.html', label: 'المناقصات', icon: '📋', roles: '*' },
-    { href: '/bids.html', label: 'عروضي', icon: '💼', roles: ['contractor'] },
-    { group: 'المواد والتوريد' },
-    { href: '/materials.html', label: 'المواد والأسعار', icon: '🧱', roles: '*' },
-    { href: '/suppliers.html', label: 'الموردون', icon: '🚚', roles: '*' },
-    { href: '/purchase-orders.html', label: 'أوامر الشراء', icon: '🧾', roles: '*' },
+    { href: '/', label: 'العودة للمنصة', icon: '\u2190', roles: '*' },
     { group: 'الحساب' },
-    { href: '/subscription.html', label: 'الاشتراك', icon: '⭐', roles: '*' },
-    { href: '/profile.html', label: 'الملف الشخصي', icon: '👤', roles: '*' },
-    { href: '/admin.html', label: 'إدارة المنصة', icon: '⚙', roles: ['admin'] },
+    { href: '/subscription.html', label: 'الباقة والاستهلاك', icon: '\u2b50', roles: '*' },
+    { href: '/profile.html', label: 'الملف الشخصي', icon: '\ud83d\udc64', roles: '*' },
+    { href: '/notifications.html', label: 'الإشعارات', icon: '\ud83d\udd14', roles: '*' },
+    { group: 'الإدارة' },
+    { href: '/admin.html', label: 'إدارة المنصة', icon: '\u2699', roles: ['admin'] },
   ];
 
   function renderShell({ active, user, title, subtitle, actions = '' }) {
@@ -374,7 +340,7 @@
 
     return `
       <aside class="sidebar">
-        <div class="brand"><span aria-hidden="true">🏗️</span><span>البناء الذكي</span></div>
+        <div class="brand"><span aria-hidden="true">\u2728</span><span>بنّاء</span></div>
         <nav>${navHtml}</nav>
       </aside>
       <div class="main">
@@ -388,7 +354,7 @@
           </div>
           <div class="flex">
             <a class="btn ghost sm" href="/notifications.html" id="notif-link">الإشعارات</a>
-            <button class="btn ghost sm" id="logout-btn" type="button">خروج</button>
+            <button class="btn ghost sm" id="logout-btn" type="button">تسجيل الخروج</button>
           </div>
         </header>
         <div class="content">

@@ -1,20 +1,67 @@
-// server.js — entry point
-// Boots the database first, then starts listening, so the service never
-// accepts traffic it cannot serve.
+// server.js — نقطة الدخول
+//
+// ★ هنا تربط نظام الاشتراكات بقاعدة بياناتك الحالية.
+//   ابحث عن قسم "ربط عدّادات الاستهلاك" أدناه.
 
 const config = require('./src/config/env');
 const { connectDB, disconnectDB } = require('./src/config/db');
 const createApp = require('./src/app');
+const usage = require('./src/domain/usage');
 
 let server = null;
 
+// ===========================================================================
+// ربط عدّادات الاستهلاك  ← عدّل هذا القسم
+//
+// النظام لا يعرف أسماء مجموعاتك. سجّل هنا دالة لكل بُعد تريد فرض حده.
+// أي بُعد لا تُسجّله يُحتسب صفراً، أي أن حده لن يُفرض — و `/health` و
+// `npm run verify` يخبرانك بأي بُعد ناقص.
+//
+// مثال (فُكّ التعليق وعدّل أسماء النماذج والحقول لتطابق منصتك):
+//
+//   const App = require('./src/models/App');
+//   const Generation = require('./src/models/Generation');
+//
+//   usage.register({
+//     apps: (userId) => App.countDocuments({ owner: userId, deleted: { $ne: true } }),
+//
+//     aiCallsPerMonth: (userId) => Generation.countDocuments({
+//       user: userId,
+//       createdAt: { $gte: usage.startOfMonth() },
+//     }),
+//
+//     deploymentsPerMonth: (userId) => App.countDocuments({
+//       owner: userId,
+//       lastDeployedAt: { $gte: usage.startOfMonth() },
+//     }),
+//
+//     teamMembers: async (userId) => {
+//       const apps = await App.find({ owner: userId }).select('collaborators').lean();
+//       return apps.reduce((max, a) => Math.max(max, (a.collaborators || []).length), 0);
+//     },
+//   });
+// ===========================================================================
+
+function registerUsageCounters() {
+  // لا شيء مُسجَّل بعد — راجع التعليق أعلاه.
+  const missing = usage.missing();
+  if (missing.length > 0) {
+    console.warn(
+      '\n⚠️  حدود غير مفروضة فعلياً (لا يوجد عدّاد مُسجَّل): ' +
+        missing.join(', ') +
+        '\n   عدّل قسم "ربط عدّادات الاستهلاك" في server.js لربطها بنماذجك.\n'
+    );
+  }
+}
+
 async function start() {
   try {
-    console.log(`\n🏗️  ${config.app.nameAr} — بدء التشغيل`);
+    console.log(`\n🧩 ${config.app.nameAr} — نظام الحسابات والاشتراكات`);
     console.log(`   البيئة: ${config.env}`);
     console.log(`   BASE_URL: ${config.baseUrl}`);
 
     await connectDB();
+    registerUsageCounters();
 
     const app = createApp();
 
@@ -40,7 +87,7 @@ async function start() {
 }
 
 // ---------------------------------------------------------------------------
-// Graceful shutdown — Render sends SIGTERM on deploy and on scale-down.
+// إيقاف نظيف — Render يرسل SIGTERM عند كل نشر
 // ---------------------------------------------------------------------------
 
 async function shutdown(signal) {
@@ -70,18 +117,15 @@ async function shutdown(signal) {
 process.on('SIGTERM', () => shutdown('SIGTERM'));
 process.on('SIGINT', () => shutdown('SIGINT'));
 
-// Log instead of dying silently — Render's log is the only window into this.
 process.on('unhandledRejection', (reason) => {
   console.error('[unhandledRejection]', reason);
 });
 
 process.on('uncaughtException', (err) => {
   console.error('[uncaughtException]', err);
-  // An uncaught exception leaves the process in an unknown state; exiting
-  // lets Render restart it cleanly.
   shutdown('uncaughtException');
 });
 
 start();
 
-module.exports = { start, shutdown };
+module.exports = { start, shutdown, registerUsageCounters };

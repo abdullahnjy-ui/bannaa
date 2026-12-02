@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>الاشتراك — منصة البناء الذكي</title>
+<title>الباقة والاستهلاك — بنّاء</title>
 <link rel="stylesheet" href="/css/app.css">
 </head>
 <body>
@@ -16,13 +16,11 @@
   const session = await S.requireSession();
   if (!session) return;
 
-  const user = session.user;
-
   const body = await S.mountShell({
     active: '/subscription.html',
-    user,
-    title: 'الاشتراك والخطط',
-    subtitle: 'حالة اشتراكك الحالي واستهلاكك، والخطط المتاحة للترقية.',
+    user: session.user,
+    title: 'الباقة والاستهلاك',
+    subtitle: 'باقتك الحالية، ما استهلكته منها، والباقات المتاحة للترقية.',
   });
 
   body.innerHTML = '<div class="card"><div class="skeleton" style="height:120px"></div></div>';
@@ -36,7 +34,7 @@
       ]);
       me = meRes.data;
       plans = plansRes.data || [];
-    } catch (err) {
+    } catch {
       body.innerHTML = '<div class="alert error">تعذّر تحميل بيانات الاشتراك.</div>';
       return;
     }
@@ -45,7 +43,7 @@
     const access = me.access || {};
     const usage = me.usage || [];
 
-    const stateTone = access.state === 'active' ? 'success'
+    const tone = access.state === 'active' ? 'success'
       : access.state === 'grace' ? 'warn'
       : access.allowed ? '' : 'error';
 
@@ -53,19 +51,19 @@
       ${sub ? `
         <div class="card">
           <div class="card-head">
-            <h3>اشتراكك الحالي</h3>
+            <h3>باقتك الحالية</h3>
             ${S.badge('subscriptionStatus', sub.status)}
           </div>
-          ${access.message ? '<div class="alert ' + stateTone + '">' + S.escapeHtml(access.message) + '</div>' : ''}
+          ${access.message ? '<div class="alert ' + tone + '">' + S.escapeHtml(access.message) + '</div>' : ''}
           <div class="grid cols-4">
-            <div class="stat"><div class="label">الخطة</div>
+            <div class="stat accent"><div class="label">الباقة</div>
               <div class="value" style="font-size:18px">${S.escapeHtml(sub.plan?.nameAr || '—')}</div></div>
-            <div class="stat"><div class="label">تاريخ البداية</div>
+            <div class="stat"><div class="label">البداية</div>
               <div class="value" style="font-size:15px">${S.formatDate(sub.startsAt)}</div></div>
-            <div class="stat"><div class="label">تاريخ الانتهاء</div>
+            <div class="stat"><div class="label">الانتهاء</div>
               <div class="value" style="font-size:15px">${sub.endsAt ? S.formatDate(sub.endsAt) : 'غير محدد'}</div></div>
             <div class="stat ${me.expiringSoon ? 'bad' : 'good'}">
-              <div class="label">المدة المتبقية</div>
+              <div class="label">المتبقي</div>
               <div class="value num">${access.daysRemaining !== null && access.daysRemaining !== undefined
                 ? access.daysRemaining + ' يوم' : '—'}</div>
               ${me.expiringSoon ? '<div class="hint">ينتهي قريباً — يُنصح بالتجديد</div>' : ''}
@@ -73,8 +71,8 @@
           </div>
           ${sub.status === 'pending' ? `
             <div class="alert warn mt-2 mb-0">
-              طلبك قيد المراجعة. طريقة الدفع المختارة:
-              <strong>${S.escapeHtml({ bank_transfer: 'تحويل بنكي', cash: 'نقداً', cheque: 'شيك', free: 'مجاني', other: 'أخرى' }[sub.paymentMethod] || sub.paymentMethod)}</strong>
+              طلبك قيد المراجعة. طريقة الدفع:
+              <strong>${S.escapeHtml(S.label('paymentMethod', sub.paymentMethod))}</strong>
               ${sub.paymentReference ? ' — المرجع: <span class="num">' + S.escapeHtml(sub.paymentReference) + '</span>' : ''}
             </div>` : ''}
           ${sub.rejectionReason ? '<div class="alert error mt-2 mb-0"><strong>سبب الرفض:</strong> '
@@ -84,7 +82,7 @@
               + (sub.status === 'pending' ? 'إلغاء الطلب' : 'إلغاء الاشتراك') + '</button></div>'
             : ''}
         </div>`
-        : '<div class="alert warn">لا يوجد اشتراك مرتبط بحسابك. اختر خطة للبدء.</div>'}
+        : '<div class="alert warn">لا يوجد اشتراك مرتبط بحسابك. اختر باقة للبدء.</div>'}
 
       <div class="card">
         <div class="card-head"><h3>استهلاكك الحالي</h3></div>
@@ -94,31 +92,38 @@
               <div>
                 <div class="flex between small">
                   <span class="bold">${S.escapeHtml(item.labelAr)}</span>
-                  <span class="num ${item.exceeded ? 'bold' : 'muted'}" style="${item.exceeded ? 'color:var(--red-600)' : ''}">
+                  <span class="num ${item.exceeded ? 'bold' : 'muted'}"
+                    style="${item.exceeded ? 'color:var(--red-600)' : ''}">
                     ${item.current}${item.isUnlimited ? ' / ∞' : ' / ' + item.limit}
                   </span>
                 </div>
                 <div class="bar ${item.exceeded ? 'bad' : item.percentUsed > 80 ? '' : 'good'}" style="margin-top:6px">
                   <span style="width:${item.isUnlimited ? 2 : item.percentUsed}%"></span>
                 </div>
-                ${item.exceeded ? '<div class="tiny" style="color:var(--red-600)">تجاوزت الحد</div>' : ''}
+                ${item.exceeded ? '<div class="tiny" style="color:var(--red-600)">بلغت الحد</div>' : ''}
               </div>`).join('')}
           </div>`}
       </div>
 
       <div class="card">
-        <div class="card-head"><h3>الخطط المتاحة</h3></div>
+        <div class="card-head"><h3>الباقات المتاحة</h3></div>
         <div class="plans">
           ${plans.map((plan) => {
             const isCurrent = sub && sub.plan && sub.plan.code === plan.code && sub.status === 'active';
-            const limitText = (v, l) => (v === -1 ? 'غير محدود من ' + l : v + ' ' + l);
-            const features = (plan.featuresAr && plan.featuresAr.length) ? plan.featuresAr : [
-              limitText(plan.limits.projects, 'مشروع'),
-              limitText(plan.limits.tenders, 'مناقصة'),
-              limitText(plan.limits.bidsPerMonth, 'عرض سعر شهرياً'),
-              limitText(plan.limits.teamMembers, 'عضو فريق'),
-              limitText(plan.limits.purchaseOrders, 'أمر شراء'),
+            const lim = (v, l) => (v === -1 ? 'غير محدود من ' + l : v + ' ' + l);
+
+            const shown = (plan.featuresAr && plan.featuresAr.length) ? plan.featuresAr : [
+              lim(plan.limits.apps, 'تطبيق'),
+              lim(plan.limits.aiCallsPerMonth, 'طلب توليد شهرياً'),
+              lim(plan.limits.deploymentsPerMonth, 'عملية نشر شهرياً'),
+              lim(plan.limits.promptChars, 'حرف في الوصف'),
             ];
+
+            // المزايا المنطقية (نطاق خاص، إزالة العلامة، ...) تُعرض كشارات
+            const flags = Object.entries(plan.features || {})
+              .filter(([, on]) => on)
+              .map(([key]) => '<span class="badge navy">' + S.escapeHtml(S.label('feature', key)) + '</span>')
+              .join(' ');
 
             return `
               <div class="plan ${plan.badgeAr ? 'featured' : ''}">
@@ -129,18 +134,19 @@
                   ${plan.isFree ? 'مجاناً' : S.formatSAR(plan.priceSAR, { decimals: 0 })}
                   ${plan.isFree ? '' : '<small> / ' + (plan.durationDays >= 365 ? 'سنة' : 'شهر') + '</small>'}
                 </div>
-                <ul>${features.map((f) => '<li>' + S.escapeHtml(f) + '</li>').join('')}</ul>
+                <ul>${shown.map((f) => '<li>' + S.escapeHtml(f) + '</li>').join('')}</ul>
+                ${flags ? '<div class="flex wrap mb-2">' + flags + '</div>' : ''}
                 ${isCurrent
-                  ? '<button class="btn ghost block" disabled>خطتك الحالية</button>'
+                  ? '<button class="btn ghost block" disabled>باقتك الحالية</button>'
                   : '<button class="btn ' + (plan.badgeAr ? 'amber' : 'ghost') + ' block" data-request="'
                     + plan.id + '" data-name="' + S.escapeHtml(plan.nameAr) + '" data-free="'
-                    + plan.isFree + '">اختيار هذه الخطة</button>'}
+                    + plan.isFree + '">اختيار هذه الباقة</button>'}
               </div>`;
           }).join('')}
         </div>
         <p class="small muted mt-3 mb-0">
-          التفعيل يدوي: بعد اختيار الخطة وتحويل المبلغ، تراجع الإدارة الطلب وتفعّل الاشتراك،
-          وسيصلك إشعار بالبريد الإلكتروني.
+          التفعيل يدوي: بعد اختيار الباقة وتحويل المبلغ، تراجع الإدارة الطلب وتفعّل
+          الاشتراك، وسيصلك إشعار بالبريد الإلكتروني.
         </p>
       </div>`;
 
@@ -154,10 +160,10 @@
         S.modal({
           title: 'طلب الاشتراك في ' + planName,
           bodyHtml: `
-            ${isFree ? '<div class="alert">هذه خطة مجانية. سيتم مراجعة الطلب وتفعيله من الإدارة.</div>' : `
+            ${isFree ? '<div class="alert">هذه باقة مجانية. سيتم مراجعة الطلب وتفعيله من الإدارة.</div>' : `
               <div class="alert">
                 <strong>خطوات الاشتراك:</strong><br>
-                1. حوّل قيمة الخطة إلى حساب المنصة.<br>
+                1. حوّل قيمة الباقة إلى حساب المنصة.<br>
                 2. أدخل رقم الحوالة أو مرجع الدفع أدناه.<br>
                 3. تراجع الإدارة الطلب وتفعّل اشتراكك.
               </div>`}
@@ -211,7 +217,7 @@
       const okConfirm = await S.confirmDialog(
         sub.status === 'pending'
           ? 'إلغاء طلب الاشتراك؟ يمكنك تقديم طلب جديد لاحقاً.'
-          : 'إلغاء الاشتراك سيوقف وصولك للخدمات المدفوعة. متابعة؟',
+          : 'إلغاء الاشتراك سيوقف وصولك للمزايا المدفوعة. متابعة؟',
         { danger: true, confirmLabel: 'إلغاء الاشتراك' }
       );
       if (!okConfirm) return;

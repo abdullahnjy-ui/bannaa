@@ -192,7 +192,7 @@ describe('arrays', () => {
   });
 
   test('reports which item failed', () => {
-    const rules = { ids: { type: 'array', of: 'objectId', labelAr: 'المقاولون' } };
+    const rules = { ids: { type: 'array', of: 'objectId', labelAr: 'المعرّفات' } };
     const error = validateObject({ ids: ['507f1f77bcf86cd799439011', 'bad'] }, rules).errors.ids;
     assert.match(error, /العنصر 2/);
   });

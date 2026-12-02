@@ -14,10 +14,10 @@ const auditSchema = new mongoose.Schema(
       type: String,
       required: true,
       trim: true,
-      // e.g. 'subscription.activate', 'tender.award', 'user.suspend'
+      // e.g. 'subscription.activate', 'app.deploy', 'user.suspend'
     },
 
-    entityType: { type: String, default: null }, // 'Subscription', 'Tender', ...
+    entityType: { type: String, default: null }, // 'Subscription', 'App', 'User', ...
     entityId: { type: mongoose.Schema.Types.ObjectId, default: null },
 
     // Only the fields that actually changed, never whole documents and

@@ -1,18 +1,24 @@
 // src/middleware/subscriptionGate.js
-// Enforces subscription state and plan limits, using the tested pure logic
-// in src/domain/subscription.js.
+// يفرض حالة الاشتراك وحدود الباقة، بالاعتماد على المنطق المُختبر في
+// src/domain/subscription.js والعدّادات المُسجَّلة في src/domain/usage.js.
 
 const config = require('../config/env');
 const ApiError = require('../utils/ApiError');
 const asyncHandler = require('./asyncHandler');
-const { Subscription, Plan, Project, Tender, Bid, PurchaseOrder } = require('../models');
+const { Subscription, Plan } = require('../models');
 const subDomain = require('../domain/subscription');
-const { SUBSCRIPTION_STATUS, ROLES, UNLIMITED } = require('../domain/constants');
+const usage = require('../domain/usage');
+const {
+  SUBSCRIPTION_STATUS,
+  ROLES,
+  UNLIMITED,
+  LIMIT_LABELS_AR,
+  LIMIT_KEYS,
+} = require('../domain/constants');
 
 /**
- * Finds the subscription that should govern this user right now: an active
- * one if it exists, otherwise the most recent record (so pending/expired
- * states produce the right message).
+ * الاشتراك الذي يحكم المستخدم الآن: النشط إن وُجد، وإلا الأحدث
+ * (حتى تظهر رسالة صحيحة لحالات "معلّق" و"منتهٍ").
  */
 async function loadEffectiveSubscription(userId) {
   const active = await Subscription.findOne({
@@ -27,10 +33,7 @@ async function loadEffectiveSubscription(userId) {
   return Subscription.findOne({ user: userId }).sort({ createdAt: -1 }).populate('plan');
 }
 
-/**
- * Attaches req.subscription and req.subscriptionAccess without blocking.
- * Useful for dashboard endpoints that should render a renewal banner.
- */
+/** يُرفق الاشتراك وحالة الوصول بدون أن يحجب الطلب. */
 const attachSubscription = asyncHandler(async (req, _res, next) => {
   if (!req.user) return next();
 
@@ -45,18 +48,14 @@ const attachSubscription = asyncHandler(async (req, _res, next) => {
   return next();
 });
 
-/**
- * Blocks the request when no subscription grants access.
- * Admins always pass.
- */
+/** يحجب الطلب إن لم يكن هناك اشتراك يمنح الوصول. المشرف يمرّ دائماً. */
 const requireActiveSubscription = asyncHandler(async (req, _res, next) => {
   if (!req.user) {
     throw ApiError.unauthorized('الرجاء تسجيل الدخول للمتابعة.', 'NO_TOKEN');
   }
-
   if (req.user.role === ROLES.ADMIN) return next();
 
-  if (!req.subscription && !req.subscriptionAccess) {
+  if (!req.subscriptionAccess) {
     req.subscription = await loadEffectiveSubscription(req.user._id);
     req.subscriptionAccess = subDomain.evaluateAccess({
       subscription: req.subscription,
@@ -66,7 +65,6 @@ const requireActiveSubscription = asyncHandler(async (req, _res, next) => {
   }
 
   const access = req.subscriptionAccess;
-
   if (!access.allowed) {
     throw ApiError.forbidden(access.message, 'SUBSCRIPTION_REQUIRED', {
       subscriptionState: access.state,
@@ -79,38 +77,10 @@ const requireActiveSubscription = asyncHandler(async (req, _res, next) => {
 });
 
 // ---------------------------------------------------------------------------
-// Plan limits
+// حدود الباقة
 // ---------------------------------------------------------------------------
 
-const startOfMonth = () => {
-  const d = new Date();
-  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1));
-};
-
-// How to count current usage for each limited resource.
-const USAGE_COUNTERS = {
-  projects: (userId) => Project.countDocuments({ owner: userId, isArchived: false }),
-  tenders: (userId) => Tender.countDocuments({ owner: userId, status: { $ne: 'cancelled' } }),
-  bidsPerMonth: (userId) =>
-    Bid.countDocuments({ contractor: userId, createdAt: { $gte: startOfMonth() } }),
-  purchaseOrders: (userId) => PurchaseOrder.countDocuments({ createdBy: userId }),
-  teamMembers: async (userId) => {
-    // Largest team across the user's own projects.
-    const projects = await Project.find({ owner: userId }).select('team').lean();
-    return projects.reduce((max, p) => Math.max(max, (p.team || []).length), 0);
-  },
-};
-
-const RESOURCE_LABELS_AR = {
-  projects: 'المشاريع',
-  tenders: 'المناقصات',
-  bidsPerMonth: 'عروض الأسعار هذا الشهر',
-  purchaseOrders: 'أوامر الشراء',
-  teamMembers: 'أعضاء الفريق',
-  storageMB: 'مساحة التخزين',
-};
-
-/** Limits from the subscription snapshot, else the live plan, else the default plan. */
+/** الحدود من نسخة الخطة المحفوظة، وإلا من الخطة الحيّة، وإلا من الخطة الافتراضية. */
 async function resolveLimits(subscription) {
   if (subscription?.planSnapshot?.limits) return subscription.planSnapshot.limits;
   if (subscription?.plan?.limits) return subscription.plan.limits;
@@ -119,43 +89,49 @@ async function resolveLimits(subscription) {
   return defaultPlan?.limits || {};
 }
 
+/** المزايا المفتوحة لهذا الاشتراك. */
+async function resolveFeatures(subscription) {
+  if (subscription?.planSnapshot?.features) return subscription.planSnapshot.features;
+  if (subscription?.plan?.features) return subscription.plan.features;
+
+  const defaultPlan = await Plan.findOne({ isDefault: true, isActive: true });
+  return defaultPlan?.features || {};
+}
+
 /**
- * Blocks creation once the plan's cap for `resourceKey` is reached.
- * Run after requireActiveSubscription.
+ * يمنع إنشاء عنصر جديد عند بلوغ حد الباقة.
  *
- * Usage: router.post('/', requireActiveSubscription, enforcePlanLimit('projects'), handler)
+ *   router.post('/apps', requireActiveSubscription, enforcePlanLimit('apps'), handler)
+ *
+ * ملاحظة مهمة: إن لم يكن هناك عدّاد مُسجَّل لهذا البُعد في usage.js، فسيُحتسب
+ * الاستهلاك صفراً — أي أن الحد **لن يُفرض فعلياً**. سكربت `npm run verify`
+ * يخبرك بأي بُعد ناقص.
  */
-function enforcePlanLimit(resourceKey) {
+function enforcePlanLimit(limitKey) {
   return asyncHandler(async (req, _res, next) => {
     if (!req.user) {
       throw ApiError.unauthorized('الرجاء تسجيل الدخول للمتابعة.', 'NO_TOKEN');
     }
     if (req.user.role === ROLES.ADMIN) return next();
 
-    const counter = USAGE_COUNTERS[resourceKey];
-    if (!counter) {
-      // An unknown key is a programming error, not a user error.
-      console.error(`[subscriptionGate] no usage counter for "${resourceKey}"`);
-      return next();
-    }
-
     const subscription = req.subscription ?? (await loadEffectiveSubscription(req.user._id));
     const limits = await resolveLimits(subscription);
-    const limit = limits?.[resourceKey] ?? UNLIMITED;
+    const limit = limits?.[limitKey] ?? UNLIMITED;
 
-    const current = await counter(req.user._id);
+    const current = await usage.count(limitKey, req.user._id);
 
     const check = subDomain.checkLimit({
       limit,
       current,
-      resourceLabelAr: RESOURCE_LABELS_AR[resourceKey] || resourceKey,
+      resourceLabelAr: LIMIT_LABELS_AR[limitKey] || limitKey,
     });
 
     if (!check.allowed) {
       throw ApiError.forbidden(check.message, 'PLAN_LIMIT_REACHED', {
-        resource: resourceKey,
+        resource: limitKey,
         limit: check.limit,
         current: check.current,
+        enforced: usage.has(limitKey),
       });
     }
 
@@ -164,17 +140,72 @@ function enforcePlanLimit(resourceKey) {
   });
 }
 
-/** Current usage across every limited resource — for the subscription page. */
-async function computeUsage(userId) {
-  const [projects, tenders, bidsPerMonth, purchaseOrders, teamMembers] = await Promise.all([
-    USAGE_COUNTERS.projects(userId),
-    USAGE_COUNTERS.tenders(userId),
-    USAGE_COUNTERS.bidsPerMonth(userId),
-    USAGE_COUNTERS.purchaseOrders(userId),
-    USAGE_COUNTERS.teamMembers(userId),
-  ]);
+/**
+ * يفرض سقف طول النص (promptChars) — حد تحقق لا عدّاد.
+ * استخدمه على مسار التوليد:
+ *
+ *   router.post('/generate', requireActiveSubscription, enforcePromptLimit('prompt'), handler)
+ */
+function enforcePromptLimit(bodyField = 'prompt') {
+  return asyncHandler(async (req, _res, next) => {
+    if (!req.user) {
+      throw ApiError.unauthorized('الرجاء تسجيل الدخول للمتابعة.', 'NO_TOKEN');
+    }
+    if (req.user.role === ROLES.ADMIN) return next();
 
-  return { projects, tenders, bidsPerMonth, purchaseOrders, teamMembers, storageMB: 0 };
+    const text = req.body?.[bodyField];
+    if (typeof text !== 'string') return next();
+
+    const subscription = req.subscription ?? (await loadEffectiveSubscription(req.user._id));
+    const limits = await resolveLimits(subscription);
+    const max = limits?.[LIMIT_KEYS.PROMPT_CHARS];
+
+    if (max === undefined || max === null || max === UNLIMITED) return next();
+
+    if (text.length > max) {
+      throw ApiError.badRequest(
+        `طول الوصف (${text.length} حرفاً) يتجاوز حد باقتك (${max} حرفاً). ` +
+          'يمكنك اختصار الوصف أو ترقية الباقة.',
+        'PROMPT_TOO_LONG',
+        { length: text.length, limit: max }
+      );
+    }
+
+    return next();
+  });
+}
+
+/**
+ * يفرض ميزة مفتوحة بالباقة (نطاق خاص، تطبيقات خاصة، ...).
+ *
+ *   router.post('/apps/:id/domain', requireFeature('customDomain'), handler)
+ */
+function requireFeature(featureKey) {
+  return asyncHandler(async (req, _res, next) => {
+    if (!req.user) {
+      throw ApiError.unauthorized('الرجاء تسجيل الدخول للمتابعة.', 'NO_TOKEN');
+    }
+    if (req.user.role === ROLES.ADMIN) return next();
+
+    const subscription = req.subscription ?? (await loadEffectiveSubscription(req.user._id));
+    const features = await resolveFeatures(subscription);
+
+    if (!features?.[featureKey]) {
+      const { FEATURE_LABELS_AR } = require('../domain/constants');
+      throw ApiError.forbidden(
+        `ميزة "${FEATURE_LABELS_AR[featureKey] || featureKey}" غير متاحة في باقتك الحالية.`,
+        'FEATURE_NOT_IN_PLAN',
+        { feature: featureKey }
+      );
+    }
+
+    return next();
+  });
+}
+
+/** الاستهلاك الحالي لكل الأبعاد — لصفحة الباقات. */
+async function computeUsage(userId) {
+  return usage.countAll(userId);
 }
 
 module.exports = {
@@ -182,7 +213,9 @@ module.exports = {
   attachSubscription,
   requireActiveSubscription,
   enforcePlanLimit,
+  enforcePromptLimit,
+  requireFeature,
   computeUsage,
   resolveLimits,
-  RESOURCE_LABELS_AR,
+  resolveFeatures,
 };

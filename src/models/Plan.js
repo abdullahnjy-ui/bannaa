@@ -7,12 +7,24 @@ const { UNLIMITED } = require('../domain/constants');
 
 const limitsSchema = new mongoose.Schema(
   {
-    projects: { type: Number, default: 1 },
-    tenders: { type: Number, default: 3 },
-    bidsPerMonth: { type: Number, default: 5 },
-    teamMembers: { type: Number, default: 1 },
-    purchaseOrders: { type: Number, default: 5 },
+    // ⚠️ هذه الأبعاد معرَّفة في src/domain/constants.js (LIMIT_KEYS).
+    //    -1 تعني غير محدود.
+    apps: { type: Number, default: 1 },
+    aiCallsPerMonth: { type: Number, default: 25 },
+    deploymentsPerMonth: { type: Number, default: 3 },
+    promptChars: { type: Number, default: 2000 },
     storageMB: { type: Number, default: 50 },
+    teamMembers: { type: Number, default: 1 },
+  },
+  { _id: false }
+);
+
+const featuresSchema = new mongoose.Schema(
+  {
+    customDomain: { type: Boolean, default: false },
+    privateApps: { type: Boolean, default: false },
+    removeBranding: { type: Boolean, default: false },
+    priorityQueue: { type: Boolean, default: false },
   },
   { _id: false }
 );
@@ -48,6 +60,7 @@ const planSchema = new mongoose.Schema(
     durationDays: { type: Number, default: 30, min: 0 },
 
     limits: { type: limitsSchema, default: () => ({}) },
+    features: { type: featuresSchema, default: () => ({}) },
 
     // Free-text selling points shown on the pricing page.
     featuresAr: { type: [String], default: [] },

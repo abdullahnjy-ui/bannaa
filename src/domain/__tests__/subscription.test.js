@@ -78,21 +78,31 @@ describe('plan limits', () => {
 
   test('describeUsage reports percentages and exceeded flags', () => {
     const usage = s.describeUsage(
-      { projects: 10, tenders: UNLIMITED, teamMembers: 2 },
-      { projects: 5, tenders: 400, teamMembers: 3 }
+      { apps: 10, aiCallsPerMonth: UNLIMITED, teamMembers: 2 },
+      { apps: 5, aiCallsPerMonth: 400, teamMembers: 3 }
     );
 
-    const projects = usage.find((u) => u.key === 'projects');
-    assert.equal(projects.percentUsed, 50);
-    assert.equal(projects.exceeded, false);
+    const apps = usage.find((u) => u.key === 'apps');
+    assert.equal(apps.percentUsed, 50);
+    assert.equal(apps.exceeded, false);
 
-    const tenders = usage.find((u) => u.key === 'tenders');
-    assert.equal(tenders.isUnlimited, true);
-    assert.equal(tenders.percentUsed, 0);
+    const aiCalls = usage.find((u) => u.key === 'aiCallsPerMonth');
+    assert.equal(aiCalls.isUnlimited, true);
+    assert.equal(aiCalls.percentUsed, 0);
 
     const team = usage.find((u) => u.key === 'teamMembers');
     assert.equal(team.exceeded, true, '3 used against a limit of 2');
     assert.equal(team.percentUsed, 100, 'capped at 100');
+  });
+
+  test('describeUsage excludes promptChars — it is a cap, not a meter', () => {
+    const usage = s.describeUsage({ promptChars: 5000, apps: 3 }, { apps: 1 });
+    assert.equal(
+      usage.some((u) => u.key === 'promptChars'),
+      false,
+      'showing "0 / 5000" as a usage bar would be meaningless'
+    );
+    assert.ok(usage.some((u) => u.key === 'apps'));
   });
 });
 

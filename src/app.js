@@ -1,6 +1,6 @@
 // src/app.js
-// Builds the Express app. Kept separate from server.js so tests can import
-// the app without opening a port or a database connection.
+// بناء تطبيق Express. منفصل عن server.js حتى يُستورد في الاختبارات
+// بدون فتح منفذ أو اتصال بقاعدة البيانات.
 
 const path = require('path');
 const express = require('express');
@@ -13,24 +13,26 @@ const { dbStatus } = require('./config/db');
 const { ok } = require('./utils/response');
 const { errorHandler, notFoundHandler } = require('./middleware/errorHandler');
 const { api, pagesRouter } = require('./routes');
+const usage = require('./domain/usage');
 
-function createApp() {
+/**
+ * @param {object} [options]
+ * @param {boolean} [options.serveStatic] اجعلها false إذا كانت واجهتك الحالية
+ *        هي التي تخدم الصفحات، وتريد هذا الكود كواجهة برمجية فقط.
+ */
+function createApp({ serveStatic = true } = {}) {
   const app = express();
 
-  // Render terminates TLS at its proxy. Without this, req.protocol is "http"
-  // (breaking the BASE_URL fallback) and req.ip is the proxy's address
-  // (breaking rate limiting).
+  // Render ينهي TLS عند الوسيط. بدون هذا يكون req.protocol = "http"
+  // (فتُبنى روابط تأكيد خاطئة) و req.ip عنوان الوسيط (فتنكسر حدود الطلبات).
   app.set('trust proxy', 1);
   app.disable('x-powered-by');
 
-  // ----- Security headers -----
   app.use(
     helmet({
       contentSecurityPolicy: {
         directives: {
           defaultSrc: ["'self'"],
-          // The dashboard is server-less static HTML with inline handlers and
-          // styles, and it loads the Tajawal font from Google Fonts.
           scriptSrc: ["'self'", "'unsafe-inline'"],
           styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'],
           fontSrc: ["'self'", 'https://fonts.gstatic.com', 'data:'],
@@ -40,12 +42,10 @@ function createApp() {
           frameAncestors: ["'none'"],
         },
       },
-      // Allows the dashboard to be embedded in nothing, but keeps assets simple.
       crossOriginEmbedderPolicy: false,
     })
   );
 
-  // ----- CORS -----
   app.use(
     cors({
       origin: config.cors.origins.length > 0 ? config.cors.origins : true,
@@ -54,46 +54,42 @@ function createApp() {
     })
   );
 
-  // ----- Body parsing -----
   app.use(express.json({ limit: '2mb' }));
   app.use(express.urlencoded({ extended: true, limit: '2mb' }));
   app.use(cookieParser());
 
-  // ----- Health check (before auth, before rate limiting) -----
+  // فحص الصحة — قبل المصادقة وحدود الطلبات
   app.get('/health', (_req, res) =>
     res.status(200).json({
       status: 'ok',
       db: dbStatus(),
       env: config.env,
       uptimeSeconds: Math.round(process.uptime()),
+      // أي بُعد هنا يعني حداً غير مفروض فعلياً
+      unenforcedLimits: usage.missing(),
       timestamp: new Date().toISOString(),
     })
   );
 
-  app.get('/api/health', (_req, res) =>
-    ok(res, { data: { status: 'ok', db: dbStatus() } })
-  );
+  app.get('/api/health', (_req, res) => ok(res, { data: { status: 'ok', db: dbStatus() } }));
 
-  // ----- API -----
   app.use('/api', api);
 
-  // ----- Email-link landing pages (e.g. /verify-email) -----
+  // صفحات روابط البريد (مثل /verify-email) — يجب أن تبقى على الجذر
   app.use('/', pagesRouter);
 
-  // ----- Static dashboard -----
-  app.use(
-    express.static(path.join(__dirname, '..', 'public'), {
-      extensions: ['html'],
-      maxAge: config.isProd ? '1h' : 0,
-    })
-  );
+  if (serveStatic) {
+    app.use(
+      express.static(path.join(__dirname, '..', 'public'), {
+        extensions: ['html'],
+        maxAge: config.isProd ? '1h' : 0,
+      })
+    );
 
-  // Friendly aliases so /login and /dashboard work without the .html
-  app.get('/login', (_req, res) => res.redirect('/login.html'));
-  app.get('/dashboard', (_req, res) => res.redirect('/dashboard.html'));
-  app.get('/admin', (_req, res) => res.redirect('/admin.html'));
+    app.get('/login', (_req, res) => res.redirect('/login.html'));
+    app.get('/admin', (_req, res) => res.redirect('/admin.html'));
+  }
 
-  // ----- 404 + errors (must be last) -----
   app.use(notFoundHandler);
   app.use(errorHandler);
 

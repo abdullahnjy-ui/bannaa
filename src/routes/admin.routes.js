@@ -1,5 +1,5 @@
 // src/routes/admin.routes.js
-// Admin-only: users, subscription approvals, plans, platform stats, audit log.
+// الإدارة: المستخدمون، تفعيل الاشتراكات، الباقات، الإحصاءات، سجل التدقيق.
 
 const express = require('express');
 
@@ -15,24 +15,15 @@ const {
   idParamRules,
 } = require('../middleware/validate');
 
-const {
-  User,
-  Plan,
-  Subscription,
-  Project,
-  Tender,
-  Bid,
-  ContractorProfile,
-  AuditLog,
-  Notification,
-} = require('../models');
+const { User, Plan, Subscription, AuditLog, Notification } = require('../models');
 
 const subDomain = require('../domain/subscription');
+const usage = require('../domain/usage');
 const {
   ROLES,
   SUBSCRIPTION_STATUS,
-  PROJECT_STATUS,
-  TENDER_STATUS,
+  LIMIT_KEYS,
+  FEATURE_KEYS,
   values,
 } = require('../domain/constants');
 const { escapeRegex } = require('../domain/validators');
@@ -44,7 +35,7 @@ const router = express.Router();
 router.use(requireAuth, requireVerified, requireAdmin);
 
 // ===========================================================================
-// USERS
+// المستخدمون
 // ===========================================================================
 
 router.get(
@@ -88,27 +79,16 @@ router.get(
   validateParams(idParamRules),
   asyncHandler(async (req, res) => {
     const user = await User.findById(req.params.id);
-    if (!user) {
-      throw ApiError.notFound('المستخدم غير موجود.', 'USER_NOT_FOUND');
-    }
+    if (!user) throw ApiError.notFound('المستخدم غير موجود.', 'USER_NOT_FOUND');
 
-    const [subscriptions, projectsCount, tendersCount, bidsCount, profile] =
-      await Promise.all([
-        Subscription.find({ user: user._id }).sort({ createdAt: -1 }).populate('plan', 'nameAr code'),
-        Project.countDocuments({ owner: user._id }),
-        Tender.countDocuments({ owner: user._id }),
-        Bid.countDocuments({ contractor: user._id }),
-        ContractorProfile.findOne({ user: user._id }),
-      ]);
+    const [subscriptions, currentUsage] = await Promise.all([
+      Subscription.find({ user: user._id })
+        .sort({ createdAt: -1 })
+        .populate('plan', 'nameAr code priceSAR'),
+      usage.countAll(user._id),
+    ]);
 
-    return ok(res, {
-      data: {
-        user,
-        subscriptions,
-        activity: { projectsCount, tendersCount, bidsCount },
-        contractorProfile: profile,
-      },
-    });
+    return ok(res, { data: { user, subscriptions, usage: currentUsage } });
   })
 );
 
@@ -120,9 +100,8 @@ router.post(
   }),
   asyncHandler(async (req, res) => {
     const user = await User.findById(req.params.id);
-    if (!user) {
-      throw ApiError.notFound('المستخدم غير موجود.', 'USER_NOT_FOUND');
-    }
+    if (!user) throw ApiError.notFound('المستخدم غير موجود.', 'USER_NOT_FOUND');
+
     if (String(user._id) === String(req.user._id)) {
       throw ApiError.badRequest('لا يمكنك إيقاف حسابك الخاص.', 'CANNOT_SUSPEND_SELF');
     }
@@ -146,10 +125,7 @@ router.post(
       req,
     });
 
-    return ok(res, {
-      code: 'USER_SUSPENDED',
-      message: `تم إيقاف حساب ${user.name}.`,
-    });
+    return ok(res, { code: 'USER_SUSPENDED', message: `تم إيقاف حساب ${user.name}.` });
   })
 );
 
@@ -158,9 +134,7 @@ router.post(
   validateParams(idParamRules),
   asyncHandler(async (req, res) => {
     const user = await User.findById(req.params.id);
-    if (!user) {
-      throw ApiError.notFound('المستخدم غير موجود.', 'USER_NOT_FOUND');
-    }
+    if (!user) throw ApiError.notFound('المستخدم غير موجود.', 'USER_NOT_FOUND');
 
     user.isSuspended = false;
     user.suspendedReason = null;
@@ -186,14 +160,13 @@ router.patch(
   }),
   asyncHandler(async (req, res) => {
     const user = await User.findById(req.params.id);
-    if (!user) {
-      throw ApiError.notFound('المستخدم غير موجود.', 'USER_NOT_FOUND');
-    }
+    if (!user) throw ApiError.notFound('المستخدم غير موجود.', 'USER_NOT_FOUND');
+
     if (String(user._id) === String(req.user._id)) {
       throw ApiError.badRequest('لا يمكنك تغيير دورك الخاص.', 'CANNOT_CHANGE_OWN_ROLE');
     }
 
-    // Never leave the platform with no admin.
+    // لا تترك المنصة بلا مشرف.
     if (user.role === ROLES.ADMIN && req.body.role !== ROLES.ADMIN) {
       const adminCount = await User.countDocuments({ role: ROLES.ADMIN });
       if (adminCount <= 1) {
@@ -224,15 +197,13 @@ router.patch(
   })
 );
 
-/** Manually verify an email, for users who never received the link. */
+/** تأكيد البريد يدوياً، لمستخدم لم تصله الرسالة. */
 router.post(
   '/users/:id/verify',
   validateParams(idParamRules),
   asyncHandler(async (req, res) => {
     const user = await User.findById(req.params.id);
-    if (!user) {
-      throw ApiError.notFound('المستخدم غير موجود.', 'USER_NOT_FOUND');
-    }
+    if (!user) throw ApiError.notFound('المستخدم غير موجود.', 'USER_NOT_FOUND');
     if (user.isVerified) {
       throw ApiError.badRequest('هذا الحساب مُنشَّط بالفعل.', 'ALREADY_VERIFIED');
     }
@@ -248,15 +219,12 @@ router.post(
       req,
     });
 
-    return ok(res, {
-      code: 'USER_VERIFIED',
-      message: `تم تأكيد بريد ${user.name} يدوياً.`,
-    });
+    return ok(res, { code: 'USER_VERIFIED', message: `تم تأكيد بريد ${user.name} يدوياً.` });
   })
 );
 
 // ===========================================================================
-// SUBSCRIPTIONS
+// الاشتراكات
 // ===========================================================================
 
 router.get(
@@ -286,13 +254,7 @@ router.get(
 
     return ok(res, {
       data: items,
-      meta: {
-        total,
-        page,
-        limit,
-        pages: Math.ceil(total / limit),
-        pendingCount,
-      },
+      meta: { total, page, limit, pages: Math.ceil(total / limit), pendingCount },
     });
   })
 );
@@ -321,8 +283,7 @@ router.post(
       );
     }
 
-    // End any other active subscription for this user first, so a renewal
-    // does not leave two overlapping active records.
+    // إنهاء أي اشتراك نشط آخر، حتى لا تتداخل فترتان.
     await Subscription.updateMany(
       {
         user: subscription.user._id,
@@ -361,7 +322,7 @@ router.post(
       user: subscription.user._id,
       type: 'subscription_activated',
       titleAr: 'تم تفعيل اشتراكك',
-      bodyAr: `تم تفعيل اشتراكك في خطة ${planNameAr}.`,
+      bodyAr: `تم تفعيل اشتراكك في باقة ${planNameAr}.`,
       link: '/subscription.html',
       entityType: 'Subscription',
       entityId: subscription._id,
@@ -389,12 +350,8 @@ router.post(
 
     return ok(res, {
       code: 'SUBSCRIPTION_APPROVED',
-      message: `تم تفعيل اشتراك ${subscription.user.name} في خطة ${planNameAr}.`,
-      data: {
-        subscription,
-        endsAt: subscription.endsAt,
-        daysGranted: durationDays || null,
-      },
+      message: `تم تفعيل اشتراك ${subscription.user.name} في باقة ${planNameAr}.`,
+      data: { subscription, endsAt: subscription.endsAt, daysGranted: durationDays || null },
     });
   })
 );
@@ -414,11 +371,9 @@ router.post(
       throw ApiError.notFound('الاشتراك غير موجود.', 'SUBSCRIPTION_NOT_FOUND');
     }
     if (subscription.status !== SUBSCRIPTION_STATUS.PENDING) {
-      throw ApiError.badRequest(
-        'يمكن رفض الطلبات المعلقة فقط.',
-        'NOT_PENDING',
-        { status: subscription.status }
-      );
+      throw ApiError.badRequest('يمكن رفض الطلبات المعلقة فقط.', 'NOT_PENDING', {
+        status: subscription.status,
+      });
     }
 
     subscription.status = SUBSCRIPTION_STATUS.REJECTED;
@@ -459,7 +414,7 @@ router.post(
 );
 
 // ===========================================================================
-// PLANS
+// الباقات
 // ===========================================================================
 
 const planBodyRules = {
@@ -469,11 +424,11 @@ const planBodyRules = {
     max: 40,
     lowercase: true,
     pattern: /^[a-z0-9_-]+$/,
-    patternMessageAr: 'رمز الخطة يجب أن يكون بالإنجليزية بدون مسافات.',
-    labelAr: 'رمز الخطة',
+    patternMessageAr: 'رمز الباقة يجب أن يكون بالإنجليزية بدون مسافات.',
+    labelAr: 'رمز الباقة',
   },
-  nameAr: { type: 'string', required: true, min: 2, max: 100, labelAr: 'اسم الخطة' },
-  descriptionAr: { type: 'string', max: 500, labelAr: 'وصف الخطة' },
+  nameAr: { type: 'string', required: true, min: 2, max: 100, labelAr: 'اسم الباقة' },
+  descriptionAr: { type: 'string', max: 500, labelAr: 'وصف الباقة' },
   priceSAR: { type: 'number', required: true, min: 0, max: 1_000_000, labelAr: 'السعر' },
   billingCycle: {
     type: 'enum',
@@ -484,22 +439,17 @@ const planBodyRules = {
   durationDays: { type: 'integer', min: 0, max: 36500, default: 30, labelAr: 'المدة بالأيام' },
   limits: {
     type: 'object',
-    shape: {
-      projects: { type: 'integer', min: -1 },
-      tenders: { type: 'integer', min: -1 },
-      bidsPerMonth: { type: 'integer', min: -1 },
-      teamMembers: { type: 'integer', min: -1 },
-      purchaseOrders: { type: 'integer', min: -1 },
-      storageMB: { type: 'integer', min: -1 },
-    },
+    shape: Object.fromEntries(
+      Object.values(LIMIT_KEYS).map((key) => [key, { type: 'integer', min: -1 }])
+    ),
   },
-  featuresAr: { type: 'array', of: 'string', max: 20, labelAr: 'المزايا' },
-  availableForRoles: {
-    type: 'array',
-    of: { type: 'enum', values: values(ROLES) },
-    max: 5,
-    labelAr: 'متاحة للأدوار',
+  features: {
+    type: 'object',
+    shape: Object.fromEntries(
+      Object.values(FEATURE_KEYS).map((key) => [key, { type: 'boolean' }])
+    ),
   },
+  featuresAr: { type: 'array', of: 'string', max: 20, labelAr: 'المزايا المعروضة' },
   isActive: { type: 'boolean', default: true, labelAr: 'نشطة' },
   sortOrder: { type: 'integer', min: 0, max: 999, default: 0, labelAr: 'الترتيب' },
   badgeAr: { type: 'string', max: 40, nullable: true, labelAr: 'الشارة' },
@@ -510,7 +460,6 @@ router.get(
   asyncHandler(async (_req, res) => {
     const plans = await Plan.find().sort({ sortOrder: 1 });
 
-    // Active subscriber count per plan, so an admin can see what is in use.
     const counts = await Subscription.aggregate([
       { $match: { status: SUBSCRIPTION_STATUS.ACTIVE } },
       { $group: { _id: '$plan', count: { $sum: 1 } } },
@@ -541,7 +490,7 @@ router.post(
     });
     return created(res, {
       code: 'PLAN_CREATED',
-      message: `تم إنشاء خطة "${plan.nameAr}".`,
+      message: `تم إنشاء باقة "${plan.nameAr}".`,
       data: { plan },
     });
   })
@@ -553,11 +502,8 @@ router.patch(
   validateBodyPartial({ ...planBodyRules, isDefault: { type: 'boolean' } }),
   asyncHandler(async (req, res) => {
     const plan = await Plan.findById(req.params.id);
-    if (!plan) {
-      throw ApiError.notFound('الخطة غير موجودة.', 'PLAN_NOT_FOUND');
-    }
+    if (!plan) throw ApiError.notFound('الباقة غير موجودة.', 'PLAN_NOT_FOUND');
 
-    // Only one default plan at a time.
     if (req.body.isDefault === true) {
       await Plan.updateMany({ _id: { $ne: plan._id } }, { $set: { isDefault: false } });
     }
@@ -577,54 +523,15 @@ router.patch(
 
     return ok(res, {
       code: 'PLAN_UPDATED',
-      message: 'تم تحديث الخطة. التعديلات لا تؤثر على المشتركين الحاليين بسبب نسخة الخطة المحفوظة في اشتراكهم.',
+      message:
+        'تم تحديث الباقة. التعديلات لا تؤثر على المشتركين الحاليين بسبب نسخة الباقة المحفوظة في اشتراكهم.',
       data: { plan },
     });
   })
 );
 
 // ===========================================================================
-// CONTRACTOR PROFILE VERIFICATION
-// ===========================================================================
-
-router.post(
-  '/contractor-profiles/:id/verify',
-  validateParams(idParamRules),
-  validateBody({ verified: { type: 'boolean', required: true, labelAr: 'موثّق' } }),
-  asyncHandler(async (req, res) => {
-    const profile = await ContractorProfile.findById(req.params.id).populate(
-      'user',
-      'name email'
-    );
-    if (!profile) {
-      throw ApiError.notFound('ملف الشركة غير موجود.', 'PROFILE_NOT_FOUND');
-    }
-
-    profile.isVerifiedByAdmin = req.body.verified;
-    profile.verifiedAt = req.body.verified ? new Date() : null;
-    profile.verifiedBy = req.body.verified ? req.user._id : null;
-    await profile.save();
-
-    await Notification.notify({
-      user: profile.user._id,
-      type: 'system',
-      titleAr: req.body.verified ? 'تم توثيق ملف شركتك' : 'تم إلغاء توثيق ملف شركتك',
-      bodyAr: req.body.verified
-        ? 'أصبح ملف شركتك موثّقاً وسيظهر في دليل المقاولين.'
-        : 'تم إلغاء توثيق ملف شركتك. الرجاء التواصل مع الدعم.',
-      entityType: 'ContractorProfile',
-      entityId: profile._id,
-    });
-
-    return ok(res, {
-      code: 'PROFILE_VERIFICATION_UPDATED',
-      message: req.body.verified ? 'تم توثيق ملف الشركة.' : 'تم إلغاء التوثيق.',
-    });
-  })
-);
-
-// ===========================================================================
-// PLATFORM STATISTICS
+// الإحصاءات
 // ===========================================================================
 
 router.get(
@@ -638,12 +545,8 @@ router.get(
       verifiedUsers,
       suspendedUsers,
       newUsers30d,
-      projectsByStatus,
-      totalProjects,
-      tendersByStatus,
       subsByStatus,
       revenue,
-      bidStats,
       expiringSoon,
     ] = await Promise.all([
       User.aggregate([{ $group: { _id: '$role', count: { $sum: 1 } } }]),
@@ -651,28 +554,20 @@ router.get(
       User.countDocuments({ isVerified: true }),
       User.countDocuments({ isSuspended: true }),
       User.countDocuments({ createdAt: { $gte: thirtyDaysAgo } }),
-      Project.aggregate([{ $group: { _id: '$status', count: { $sum: 1 } } }]),
-      Project.countDocuments({ isArchived: false }),
-      Tender.aggregate([{ $group: { _id: '$status', count: { $sum: 1 } } }]),
       Subscription.aggregate([{ $group: { _id: '$status', count: { $sum: 1 } } }]),
       Subscription.aggregate([
         { $match: { status: SUBSCRIPTION_STATUS.ACTIVE } },
         { $group: { _id: null, total: { $sum: '$amountPaidSAR' } } },
       ]),
-      Bid.aggregate([
-        { $group: { _id: null, count: { $sum: 1 }, avgAmount: { $avg: '$amountSAR' } } },
-      ]),
       Subscription.countDocuments({
         status: SUBSCRIPTION_STATUS.ACTIVE,
-        endsAt: {
-          $gte: new Date(),
-          $lte: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
-        },
+        endsAt: { $gte: new Date(), $lte: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000) },
       }),
     ]);
 
     const toMap = (rows) => Object.fromEntries(rows.map((r) => [r._id || 'unknown', r.count]));
     const totalRevenue = revenue[0]?.total || 0;
+    const subs = toMap(subsByStatus);
 
     return ok(res, {
       data: {
@@ -686,36 +581,22 @@ router.get(
           verificationRate:
             totalUsers > 0 ? Math.round((verifiedUsers / totalUsers) * 1000) / 10 : 0,
         },
-        projects: {
-          active: totalProjects,
-          byStatus: toMap(projectsByStatus),
-          inProgress: toMap(projectsByStatus)[PROJECT_STATUS.IN_PROGRESS] || 0,
-        },
-        tenders: {
-          byStatus: toMap(tendersByStatus),
-          open: toMap(tendersByStatus)[TENDER_STATUS.OPEN] || 0,
-        },
-        bids: {
-          total: bidStats[0]?.count || 0,
-          averageAmount: Math.round((bidStats[0]?.avgAmount || 0) * 100) / 100,
-        },
         subscriptions: {
-          byStatus: toMap(subsByStatus),
-          pending: toMap(subsByStatus)[SUBSCRIPTION_STATUS.PENDING] || 0,
-          active: toMap(subsByStatus)[SUBSCRIPTION_STATUS.ACTIVE] || 0,
+          byStatus: subs,
+          pending: subs[SUBSCRIPTION_STATUS.PENDING] || 0,
+          active: subs[SUBSCRIPTION_STATUS.ACTIVE] || 0,
           expiringSoon,
         },
-        revenue: {
-          totalSAR: totalRevenue,
-          totalFormatted: formatSAR(totalRevenue),
-        },
+        revenue: { totalSAR: totalRevenue, totalFormatted: formatSAR(totalRevenue) },
+        // أي بُعد هنا يعني أن حده غير مفروض فعلياً — راجع src/domain/usage.js
+        unenforcedLimits: usage.missing(),
       },
     });
   })
 );
 
 // ===========================================================================
-// AUDIT LOG
+// سجل التدقيق
 // ===========================================================================
 
 router.get(
@@ -752,17 +633,14 @@ router.get(
 );
 
 // ===========================================================================
-// MAINTENANCE: expire overdue subscriptions
+// صيانة
 // ===========================================================================
 
 router.post(
   '/maintenance/expire-subscriptions',
   asyncHandler(async (req, res) => {
     const result = await Subscription.updateMany(
-      {
-        status: SUBSCRIPTION_STATUS.ACTIVE,
-        endsAt: { $ne: null, $lt: new Date() },
-      },
+      { status: SUBSCRIPTION_STATUS.ACTIVE, endsAt: { $ne: null, $lt: new Date() } },
       { $set: { status: SUBSCRIPTION_STATUS.EXPIRED } }
     );
 

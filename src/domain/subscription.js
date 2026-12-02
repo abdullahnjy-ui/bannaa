@@ -7,7 +7,12 @@
 //                      \-> rejected
 //                          active -> cancelled
 
-const { SUBSCRIPTION_STATUS, UNLIMITED } = require('./constants');
+const {
+  SUBSCRIPTION_STATUS,
+  UNLIMITED,
+  LIMIT_LABELS_AR,
+  METERED_LIMITS,
+} = require('./constants');
 
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
 
@@ -97,18 +102,14 @@ function checkLimit({ limit, current, resourceLabelAr = 'العناصر' } = {})
   };
 }
 
-/** Build a UI-friendly usage summary for the subscription page. */
+/**
+ * ملخص الاستهلاك لصفحة الباقات.
+ * الأبعاد ومسمياتها تأتي من constants.js — عدّلها هناك لا هنا.
+ */
 function describeUsage(planLimits = {}, usage = {}) {
-  const labels = {
-    projects: 'المشاريع',
-    tenders: 'المناقصات',
-    bidsPerMonth: 'عروض الأسعار شهرياً',
-    teamMembers: 'أعضاء الفريق',
-    purchaseOrders: 'أوامر الشراء',
-    storageMB: 'مساحة التخزين (ميجابايت)',
-  };
+  const labels = LIMIT_LABELS_AR;
 
-  return Object.keys(labels).map((key) => {
+  return METERED_LIMITS.map((key) => {
     const limit = planLimits[key];
     const current = Number(usage[key]) || 0;
     const check = checkLimit({ limit, current, resourceLabelAr: labels[key] });

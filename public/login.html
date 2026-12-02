@@ -3,14 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>تسجيل الدخول — منصة البناء الذكي</title>
+<title>الدخول وإنشاء حساب — بنّاء</title>
 <link rel="stylesheet" href="/css/app.css">
 </head>
 <body class="auth-page">
 
 <div class="auth-card">
-  <div class="logo">🏗️ منصة البناء الذكي</div>
-  <p class="tagline">إدارة المشاريع الإنشائية والمناقصات</p>
+  <div class="logo">✨ بنّاء</div>
+  <p class="tagline">ابنِ تطبيقك وانشره بالذكاء الاصطناعي</p>
 
   <div class="tabs">
     <button type="button" id="tab-login" class="active">تسجيل الدخول</button>
@@ -19,7 +19,7 @@
 
   <div id="notice"></div>
 
-  <!-- ============================ LOGIN ============================ -->
+  <!-- ============================ الدخول ============================ -->
   <form id="login-form" novalidate>
     <div class="field">
       <label for="l-email">البريد الإلكتروني <span class="req">*</span></label>
@@ -32,32 +32,21 @@
       <div class="err"></div>
     </div>
     <button class="btn block" type="submit">تسجيل الدخول</button>
-    <p class="center small mt-2 mb-0">
-      <a href="#" id="forgot-link">نسيت كلمة المرور؟</a>
-    </p>
+    <p class="center small mt-2 mb-0"><a href="#" id="forgot-link">نسيت كلمة المرور؟</a></p>
   </form>
 
-  <!-- ========================== REGISTER =========================== -->
+  <!-- ========================= حساب جديد ========================== -->
   <form id="register-form" class="hidden" novalidate>
     <div class="field">
-      <label for="r-name">الاسم الكامل <span class="req">*</span></label>
-      <input id="r-name" name="name" type="text" autocomplete="name" required>
+      <label for="r-name">الاسم <span class="req">*</span></label>
+      <input id="r-name" name="name" type="text" autocomplete="name" required maxlength="100">
       <div class="err"></div>
     </div>
     <div class="field">
       <label for="r-email">البريد الإلكتروني <span class="req">*</span></label>
       <input id="r-email" name="email" type="email" autocomplete="email" required dir="ltr">
+      <div class="help">سنرسل إليه رابط التأكيد — تأكد من صحته.</div>
       <div class="err"></div>
-    </div>
-    <div class="field">
-      <label for="r-role">نوع الحساب <span class="req">*</span></label>
-      <select id="r-role" name="role" required>
-        <option value="client">مالك مشروع</option>
-        <option value="contractor">مقاول</option>
-        <option value="engineer">مهندس استشاري</option>
-        <option value="supplier">مورّد</option>
-      </select>
-      <div class="help">يحدد نوع الحساب ما تستطيع فعله في المنصة. لا يمكن تغييره لاحقاً إلا من الإدارة.</div>
     </div>
     <div class="field-row">
       <div class="field">
@@ -67,13 +56,14 @@
       </div>
       <div class="field">
         <label for="r-city">المدينة</label>
-        <input id="r-city" name="city" type="text" autocomplete="address-level2">
+        <input id="r-city" name="city" type="text" autocomplete="address-level2" maxlength="60">
         <div class="err"></div>
       </div>
     </div>
-    <div class="field" id="company-field">
-      <label for="r-company">اسم الشركة</label>
-      <input id="r-company" name="companyName" type="text" autocomplete="organization">
+    <div class="field">
+      <label for="r-company">جهة العمل</label>
+      <input id="r-company" name="companyName" type="text" autocomplete="organization" maxlength="200">
+      <div class="help">اختياري.</div>
       <div class="err"></div>
     </div>
     <div class="field">
@@ -84,11 +74,12 @@
     </div>
     <button class="btn amber block" type="submit">إنشاء الحساب</button>
     <p class="center tiny muted mt-2 mb-0">
-      سنرسل رابط تأكيد إلى بريدك الإلكتروني. يجب تأكيده قبل تسجيل الدخول.
+      سيبدأ حسابك على الباقة المجانية تلقائياً.
+      يجب تأكيد بريدك الإلكتروني قبل تسجيل الدخول.
     </p>
   </form>
 
-  <p class="center small mt-3 mb-0"><a href="/">← العودة للصفحة الرئيسية</a></p>
+  <p class="center small mt-3 mb-0"><a href="/">← العودة للمنصة</a></p>
 </div>
 
 <script src="/js/app.js"></script>
@@ -114,15 +105,6 @@
   tabLogin.addEventListener('click', () => showTab('login'));
   tabRegister.addEventListener('click', () => showTab('register'));
   if (location.hash === '#register') showTab('register');
-
-  // The company field only matters for business accounts.
-  const roleSelect = document.getElementById('r-role');
-  const companyField = document.getElementById('company-field');
-  function syncCompanyField() {
-    companyField.classList.toggle('hidden', roleSelect.value === 'client');
-  }
-  roleSelect.addEventListener('change', syncCompanyField);
-  syncCompanyField();
 
   function setNotice(html, kind = 'warn') {
     notice.innerHTML = '<div class="alert ' + kind + '">' + html + '</div>';
@@ -156,16 +138,11 @@
       toast(res.message, 'success', 2500);
 
       const next = qs('next');
-      const safeNext = next && next.startsWith('/') && !next.startsWith('//') ? next : '/dashboard.html';
+      const safeNext = next && next.startsWith('/') && !next.startsWith('//') ? next : '/';
       setTimeout(() => { location.href = safeNext; }, 600);
     } catch (err) {
-      if (err.code === 'EMAIL_NOT_VERIFIED') {
-        offerResend(err.body?.email || data.email);
-      } else if (err.code === 'ACCOUNT_SUSPENDED') {
-        setNotice(escapeHtml(err.message), 'error');
-      } else {
-        setNotice(escapeHtml(err.message), 'error');
-      }
+      if (err.code === 'EMAIL_NOT_VERIFIED') offerResend(err.body?.email || data.email);
+      else setNotice(escapeHtml(err.message), 'error');
       throw err;
     }
   });
@@ -175,14 +152,13 @@
     try {
       const res = await api.post('/api/auth/register', data, { silent: true });
       registerForm.reset();
-      syncCompanyField();
       showTab('login');
       setNotice('<strong>تم إنشاء حسابك.</strong><br>' + escapeHtml(res.message), 'success');
 
       if (res.data && res.data.emailSent === false) {
         setNotice(
           '<strong>تم إنشاء حسابك</strong>، لكن تعذّر إرسال رسالة التنشيط حالياً.<br>'
-          + 'الرجاء استخدام زر إعادة الإرسال بعد قليل، أو التواصل مع الدعم.',
+          + 'استخدم زر إعادة الإرسال بعد قليل، أو تواصل مع الدعم.',
           'warn'
         );
       }

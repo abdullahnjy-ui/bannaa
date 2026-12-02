@@ -50,7 +50,7 @@ const userSchema = new mongoose.Schema(
     role: {
       type: String,
       enum: { values: values(ROLES), message: 'نوع الحساب غير صحيح' },
-      default: ROLES.CLIENT,
+      default: ROLES.USER,
     },
 
     city: { type: String, trim: true, default: null },

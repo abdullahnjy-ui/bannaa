@@ -218,50 +218,6 @@ async function sendSubscriptionRejectedEmail({ to, name, reasonAr }) {
   return send({ to, subject: `بخصوص طلب اشتراكك — ${config.app.nameAr}`, html, text: reasonAr || '' });
 }
 
-async function sendTenderInvitationEmail({ to, name, tenderTitleAr, deadline, tenderUrl }) {
-  const html = shell({
-    preheader: 'دعوة للمشاركة في مناقصة',
-    headingAr: 'دعوة لتقديم عرض سعر',
-    bodyHtml: `
-      <p style="margin:0 0 14px;font-size:17px;color:#101828;font-weight:600;">مرحباً ${escapeHtml(name || '')}،</p>
-      <p style="margin:0;font-size:15px;line-height:1.9;color:#475467;">
-        تمت دعوتك لتقديم عرض سعر على مناقصة <strong>${escapeHtml(tenderTitleAr || '')}</strong>.
-        ${deadline ? `الموعد النهائي لتقديم العروض: <strong>${new Date(deadline).toISOString().slice(0, 10)}</strong>.` : ''}
-      </p>`,
-    ctaUrl: tenderUrl,
-    ctaLabel: 'عرض تفاصيل المناقصة',
-  });
-
-  return send({
-    to,
-    subject: `دعوة لتقديم عرض: ${tenderTitleAr} — ${config.app.nameAr}`,
-    html,
-    text: `تمت دعوتك لتقديم عرض على مناقصة ${tenderTitleAr}. التفاصيل: ${tenderUrl}`,
-  });
-}
-
-async function sendBidAwardedEmail({ to, name, tenderTitleAr, amountSAR, tenderUrl }) {
-  const html = shell({
-    preheader: 'تمت ترسية المناقصة عليك',
-    headingAr: 'مبروك — تمت الترسية',
-    bodyHtml: `
-      <p style="margin:0 0 14px;font-size:17px;color:#101828;font-weight:600;">مرحباً ${escapeHtml(name || '')}،</p>
-      <p style="margin:0;font-size:15px;line-height:1.9;color:#475467;">
-        يسرّنا إبلاغك بترسية مناقصة <strong>${escapeHtml(tenderTitleAr || '')}</strong> على عرضكم
-        بقيمة <strong>${escapeHtml(String(amountSAR || ''))} ر.س</strong>.
-      </p>`,
-    ctaUrl: tenderUrl,
-    ctaLabel: 'عرض تفاصيل الترسية',
-  });
-
-  return send({
-    to,
-    subject: `تمت ترسية المناقصة عليكم — ${config.app.nameAr}`,
-    html,
-    text: `تمت ترسية مناقصة ${tenderTitleAr} على عرضكم بقيمة ${amountSAR} ر.س.`,
-  });
-}
-
 async function sendSubscriptionExpiringEmail({ to, name, planNameAr, daysRemaining, renewUrl }) {
   const html = shell({
     preheader: `اشتراكك ينتهي بعد ${daysRemaining} يوم`,
@@ -293,6 +249,4 @@ module.exports = {
   sendSubscriptionActivatedEmail,
   sendSubscriptionRejectedEmail,
   sendSubscriptionExpiringEmail,
-  sendTenderInvitationEmail,
-  sendBidAwardedEmail,
 };
