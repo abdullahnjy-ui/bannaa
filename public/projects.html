@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>المشاريع — منصة البناء الذكي</title>
+<link rel="stylesheet" href="/css/app.css">
+</head>
+<body>
+<div id="app"></div>
+
+<script src="/js/app.js"></script>
+<script>
+(async function () {
+  const S = window.SCP;
+  const session = await S.requireSession();
+  if (!session) return;
+
+  const user = session.user;
+  const canCreate = ['client', 'admin'].includes(user.role);
+
+  const body = await S.mountShell({
+    active: '/projects.html',
+    user,
+    title: 'المشاريع',
+    subtitle: 'جميع المشاريع التي تملكها أو تشارك فيها.',
+    actions: canCreate ? '<button class="btn amber" id="new-project">+ مشروع جديد</button>' : '',
+  });
+
+  body.innerHTML = `
+    <div class="filters">
+      <div class="field">
+        <label for="f-q">بحث</label>
+        <input id="f-q" type="search" placeholder="اسم المشروع أو رمزه">
+      </div>
+      <div class="field">
+        <label for="f-status">الحالة</label>
+        <select id="f-status"><option value="">الكل</option></select>
+      </div>
+      <div class="field">
+        <label for="f-type">النوع</label>
+        <select id="f-type"><option value="">الكل</option></select>
+      </div>
+      <div class="field">
+        <label for="f-city">المدينة</label>
+        <select id="f-city"><option value="">الكل</option></select>
+      </div>
+      <div class="field">
+        <label class="checkbox"><input type="checkbox" id="f-archived"> المؤرشفة</label>
+      </div>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr>
+          <th>المشروع</th><th>النوع</th><th>المدينة</th>
+          <th>الحالة</th><th>الإنجاز</th><th>الميزانية</th><th></th>
+        </tr></thead>
+        <tbody id="rows">${S.loadingRows(7, 5)}</tbody>
+      </table>
+    </div>
+    <div id="pager"></div>`;
+
+  // --------------------------------------------------- dropdown options --
+  let options = { types: [], statuses: [], cities: [] };
+  try {
+    const res = await S.api.get('/api/projects/meta/options', null, { silent: true });
+    options = res.data;
+  } catch { /* filters simply stay empty */ }
+
+  const fill = (id, list, group) => {
+    const el = document.getElementById(id);
+    el.innerHTML = '<option value="">الكل</option>' + list.map(
+      (v) => '<option value="' + S.escapeHtml(v) + '">' + S.escapeHtml(group ? S.label(group, v) : v) + '</option>'
+    ).join('');
+  };
+  fill('f-status', options.statuses, 'projectStatus');
+  fill('f-type', options.types, 'projectType');
+  fill('f-city', options.cities);
+
+  // ------------------------------------------------------------- loading --
+  let page = 1;
+  let debounce = null;
+
+  async function load() {
+    const rows = document.getElementById('rows');
+    rows.innerHTML = S.loadingRows(7, 4);
+
+    const query = {
+      page,
+      limit: 15,
+      q: document.getElementById('f-q').value.trim(),
+      status: document.getElementById('f-status').value,
+      type: document.getElementById('f-type').value,
+      city: document.getElementById('f-city').value,
+      archived: document.getElementById('f-archived').checked ? 'true' : '',
+    };
+
+    try {
+      const res = await S.api.get('/api/projects', query);
+      const items = res.data || [];
+
+      if (items.length === 0) {
+        rows.innerHTML = '<tr><td colspan="7">' + S.emptyState(
+          'لا توجد مشاريع مطابقة.',
+          { icon: '🏗', actionHtml: canCreate ? '<button class="btn amber sm mt-1" id="empty-new">إنشاء مشروع</button>' : '' }
+        ) + '</td></tr>';
+        document.getElementById('empty-new')?.addEventListener('click', openCreate);
+        document.getElementById('pager').innerHTML = '';
+        return;
+      }
+
+      rows.innerHTML = items.map((p) => `
+        <tr>
+          <td>
+            <a class="bold" href="/project.html?id=${p._id}">${S.escapeHtml(p.nameAr)}</a>
+            <div class="tiny faint num">${S.escapeHtml(p.code || '')}</div>
+          </td>
+          <td class="small">${S.escapeHtml(S.label('projectType', p.type))}</td>
+          <td class="small">${S.escapeHtml(p.city || '—')}</td>
+          <td>${S.badge('projectStatus', p.status)}</td>
+          <td>${S.progressBar(p.progressPercent)}</td>
+          <td class="money small">${p.budget && p.budget.approved ? S.formatSAR(p.budget.approved, { decimals: 0 }) : '—'}</td>
+          <td><a class="btn ghost sm" href="/project.html?id=${p._id}">تفاصيل</a></td>
+        </tr>`).join('');
+
+      document.getElementById('pager').innerHTML = S.renderPager(res.meta, (next) => {
+        page = next;
+        load();
+      });
+    } catch (err) {
+      rows.innerHTML = '<tr><td colspan="7" class="center muted">تعذّر تحميل المشاريع.</td></tr>';
+    }
+  }
+
+  ['f-status', 'f-type', 'f-city', 'f-archived'].forEach((id) => {
+    document.getElementById(id).addEventListener('change', () => { page = 1; load(); });
+  });
+  document.getElementById('f-q').addEventListener('input', () => {
+    clearTimeout(debounce);
+    debounce = setTimeout(() => { page = 1; load(); }, 380);
+  });
+
+  // -------------------------------------------------------------- create --
+  function openCreate() {
+    const cityOptions = options.cities.map(
+      (c) => '<option value="' + S.escapeHtml(c) + '">' + S.escapeHtml(c) + '</option>'
+    ).join('');
+    const typeOptions = options.types.map(
+      (t) => '<option value="' + t + '">' + S.escapeHtml(S.label('projectType', t)) + '</option>'
+    ).join('');
+
+    S.modal({
+      title: 'مشروع جديد',
+      bodyHtml: `
+        <form id="create-form" novalidate>
+          <div class="field">
+            <label for="c-name">اسم المشروع <span class="req">*</span></label>
+            <input id="c-name" name="nameAr" required maxlength="200">
+            <div class="err"></div>
+          </div>
+          <div class="field">
+            <label for="c-desc">وصف المشروع</label>
+            <textarea id="c-desc" name="descriptionAr" maxlength="5000"></textarea>
+            <div class="err"></div>
+          </div>
+          <div class="field-row">
+            <div class="field">
+              <label for="c-type">النوع</label>
+              <select id="c-type" name="type">${typeOptions}</select>
+            </div>
+            <div class="field">
+              <label for="c-city">المدينة</label>
+              <select id="c-city" name="city"><option value="">—</option>${cityOptions}</select>
+            </div>
+          </div>
+          <div class="field-row">
+            <div class="field">
+              <label for="c-area">المساحة (م²)</label>
+              <input id="c-area" name="areaM2" type="number" min="0" step="0.01">
+              <div class="err"></div>
+            </div>
+            <div class="field">
+              <label for="c-floors">عدد الأدوار</label>
+              <input id="c-floors" name="floors" type="number" min="0" step="1">
+              <div class="err"></div>
+            </div>
+          </div>
+          <div class="field-row">
+            <div class="field">
+              <label for="c-start">تاريخ البداية</label>
+              <input id="c-start" name="startDate" type="date">
+              <div class="err"></div>
+            </div>
+            <div class="field">
+              <label for="c-end">تاريخ الانتهاء المتوقع</label>
+              <input id="c-end" name="expectedEndDate" type="date">
+              <div class="err"></div>
+            </div>
+          </div>
+          <div class="field">
+            <label for="c-budget">الميزانية المعتمدة (ر.س)</label>
+            <input id="c-budget" name="budgetApproved" type="number" min="0" step="0.01">
+            <div class="help">يمكنك تعديلها لاحقاً من صفحة المشروع.</div>
+          </div>
+          <button class="btn amber block" type="submit">إنشاء المشروع</button>
+        </form>`,
+      onOpen: (modalBody, close) => {
+        const form = modalBody.querySelector('#create-form');
+        S.onSubmit(form, async (data) => {
+          // The API expects budget as a nested object.
+          const payload = { ...data };
+          if (payload.budgetApproved !== undefined) {
+            payload.budget = { approved: payload.budgetApproved };
+            delete payload.budgetApproved;
+          }
+
+          try {
+            const res = await S.api.post('/api/projects', payload, { silent: true });
+            S.toast(res.message, 'success');
+            close();
+            page = 1;
+            load();
+          } catch (err) {
+            if (err.code === 'PLAN_LIMIT_REACHED') {
+              modalBody.querySelector('#create-form').insertAdjacentHTML('beforebegin',
+                '<div class="alert warn">' + S.escapeHtml(err.message)
+                + ' <a href="/subscription.html" class="bold">ترقية الخطة</a></div>');
+            } else if (err.code === 'SUBSCRIPTION_REQUIRED') {
+              modalBody.querySelector('#create-form').insertAdjacentHTML('beforebegin',
+                '<div class="alert error">' + S.escapeHtml(err.message)
+                + ' <a href="/subscription.html" class="bold">صفحة الاشتراكات</a></div>');
+            }
+            throw err;
+          }
+        });
+      },
+    });
+  }
+
+  document.getElementById('new-project')?.addEventListener('click', openCreate);
+  if (S.qs('new') === '1' && canCreate) openCreate();
+
+  load();
+})();
+</script>
+</body>
+</html>

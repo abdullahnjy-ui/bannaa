@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>عروضي — منصة البناء الذكي</title>
+<link rel="stylesheet" href="/css/app.css">
+</head>
+<body>
+<div id="app"></div>
+
+<script src="/js/app.js"></script>
+<script>
+(async function () {
+  const S = window.SCP;
+  const session = await S.requireSession();
+  if (!session) return;
+
+  const body = await S.mountShell({
+    active: '/bids.html',
+    user: session.user,
+    title: 'عروضي',
+    subtitle: 'جميع عروض الأسعار التي قدّمتها ونتائجها.',
+  });
+
+  body.innerHTML = `
+    <div class="filters">
+      <div class="field">
+        <label for="f-status">الحالة</label>
+        <select id="f-status">
+          <option value="">الكل</option>
+          <option value="submitted">مُقدَّم</option>
+          <option value="shortlisted">قائمة مختصرة</option>
+          <option value="awarded">تمت الترسية</option>
+          <option value="rejected">مرفوض</option>
+          <option value="withdrawn">مسحوب</option>
+        </select>
+      </div>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>المناقصة</th><th>قيمة العرض</th><th>المدة</th>
+          <th>تاريخ التقديم</th><th>حالة العرض</th><th>حالة المناقصة</th><th></th></tr></thead>
+        <tbody id="rows">${S.loadingRows(7, 5)}</tbody>
+      </table>
+    </div>
+    <div id="pager"></div>`;
+
+  let page = 1;
+
+  async function load() {
+    const rows = document.getElementById('rows');
+    rows.innerHTML = S.loadingRows(7, 4);
+
+    try {
+      const res = await S.api.get('/api/bids/mine', {
+        page,
+        limit: 20,
+        status: document.getElementById('f-status').value,
+      });
+      const items = res.data || [];
+
+      if (items.length === 0) {
+        rows.innerHTML = '<tr><td colspan="7">' + S.emptyState(
+          'لم تقدّم عروضاً بعد.',
+          { icon: '💼', actionHtml: '<a class="btn amber sm mt-1" href="/tenders.html">تصفّح المناقصات</a>' }
+        ) + '</td></tr>';
+        document.getElementById('pager').innerHTML = '';
+        return;
+      }
+
+      rows.innerHTML = items.map((b) => `
+        <tr>
+          <td>
+            <a class="bold" href="/tender.html?id=${b.tender?._id || ''}">
+              ${S.escapeHtml(b.tender?.titleAr || 'مناقصة محذوفة')}</a>
+            <div class="tiny faint num">${S.escapeHtml(b.tender?.code || '')}</div>
+          </td>
+          <td class="money bold">${S.formatSAR(b.amountSAR)}</td>
+          <td class="num">${b.durationDays} يوم</td>
+          <td class="small">${S.formatDate(b.submittedAt)}</td>
+          <td>${S.badge('bidStatus', b.status)}</td>
+          <td>${b.tender ? S.badge('tenderStatus', b.tender.status) : '—'}</td>
+          <td>${b.tender
+            ? '<a class="btn ghost sm" href="/tender.html?id=' + b.tender._id + '">عرض</a>' : ''}</td>
+        </tr>`).join('');
+
+      document.getElementById('pager').innerHTML = S.renderPager(res.meta, (next) => {
+        page = next;
+        load();
+      });
+    } catch {
+      rows.innerHTML = '<tr><td colspan="7" class="center muted">تعذّر تحميل العروض.</td></tr>';
+    }
+  }
+
+  document.getElementById('f-status').addEventListener('change', () => { page = 1; load(); });
+  load();
+})();
+</script>
+</body>
+</html>

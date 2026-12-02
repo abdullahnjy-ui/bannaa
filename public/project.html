@@ -1,0 +1,703 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>تفاصيل المشروع — منصة البناء الذكي</title>
+<link rel="stylesheet" href="/css/app.css">
+</head>
+<body>
+<div id="app"></div>
+
+<script src="/js/app.js"></script>
+<script>
+(async function () {
+  const S = window.SCP;
+  const session = await S.requireSession();
+  if (!session) return;
+
+  const user = session.user;
+  const projectId = S.qs('id');
+
+  if (!projectId) {
+    document.body.innerHTML = '<div class="content"><div class="alert error">لم يتم تحديد المشروع.</div>'
+      + '<a class="btn" href="/projects.html">قائمة المشاريع</a></div>';
+    return;
+  }
+
+  const body = await S.mountShell({
+    active: '/projects.html',
+    user,
+    title: 'تفاصيل المشروع',
+    subtitle: '',
+    actions: '<a class="btn ghost" href="/projects.html">← المشاريع</a>',
+  });
+
+  body.innerHTML = '<div class="card"><div class="skeleton" style="height:120px"></div></div>';
+
+  let detail;
+  try {
+    const res = await S.api.get('/api/projects/' + projectId);
+    detail = res.data;
+  } catch (err) {
+    body.innerHTML = '<div class="alert error">' + S.escapeHtml(err.message) + '</div>'
+      + '<a class="btn" href="/projects.html">قائمة المشاريع</a>';
+    return;
+  }
+
+  const p = detail.project;
+  const canManage = ['client', 'admin', 'engineer', 'contractor'].includes(user.role);
+
+  document.querySelector('.page-head h1').textContent = p.nameAr;
+  document.querySelector('.page-head .sub')?.remove();
+  document.querySelector('.page-head h1').insertAdjacentHTML('afterend',
+    '<p class="sub num">' + S.escapeHtml(p.code) + ' · ' + S.escapeHtml(S.label('projectType', p.type))
+    + (p.city ? ' · ' + S.escapeHtml(p.city) : '') + '</p>');
+
+  const health = detail.health || {};
+
+  body.innerHTML = `
+    <div class="grid cols-4">
+      <div class="stat accent">
+        <div class="label">نسبة الإنجاز</div>
+        <div class="value num">${p.progressPercent || 0}%</div>
+        <div class="hint">${health.expected !== null && health.expected !== undefined
+          ? 'المتوقع حسب الخطة: ' + health.expected + '%' : 'الجدول الزمني غير مكتمل'}</div>
+      </div>
+      <div class="stat ${health.health === 'delayed' ? 'bad' : health.health === 'on_track' || health.health === 'completed' ? 'good' : ''}">
+        <div class="label">حالة الجدول الزمني</div>
+        <div class="value" style="font-size:19px">${S.escapeHtml(S.label('health', health.health))}</div>
+        <div class="hint">${health.daysRemaining !== null && health.daysRemaining !== undefined
+          ? (health.daysRemaining >= 0 ? 'متبقٍ ' + health.daysRemaining + ' يوم' : 'تجاوز الموعد بـ ' + Math.abs(health.daysRemaining) + ' يوم')
+          : ''}</div>
+      </div>
+      <div class="stat">
+        <div class="label">المهام</div>
+        <div class="value num">${detail.tasks.completed} / ${detail.tasks.total}</div>
+        <div class="hint">${detail.tasks.overdue > 0 ? detail.tasks.overdue + ' مهمة متأخرة' : 'لا مهام متأخرة'}</div>
+      </div>
+      <div class="stat">
+        <div class="label">الحالة</div>
+        <div class="value" style="font-size:19px">${S.escapeHtml(S.label('projectStatus', p.status))}</div>
+        <div class="hint">${detail.tendersCount} مناقصة</div>
+      </div>
+    </div>
+
+    ${!detail.phaseWeights.valid && detail.phases.length > 0
+      ? '<div class="alert warn mt-2">' + S.escapeHtml(detail.phaseWeights.message) + '</div>' : ''}
+
+    ${(detail.lagging || []).length > 0
+      ? '<div class="alert warn mt-2"><strong>مراحل متأخرة:</strong> '
+        + detail.lagging.map((l) => S.escapeHtml(l.nameAr) + ' (' + l.delta + ' نقطة)').join('، ')
+        + '</div>' : ''}
+
+    <div class="tabs mt-2" id="tabs">
+      <button type="button" data-tab="info" class="active">البيانات</button>
+      <button type="button" data-tab="phases">المراحل</button>
+      <button type="button" data-tab="tasks">المهام</button>
+      <button type="button" data-tab="reports">التقارير</button>
+      <button type="button" data-tab="team">الفريق</button>
+    </div>
+    <div id="tab-body"></div>`;
+
+  const tabBody = document.getElementById('tab-body');
+
+  document.getElementById('tabs').addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-tab]');
+    if (!btn) return;
+    document.querySelectorAll('#tabs button').forEach((b) => b.classList.remove('active'));
+    btn.classList.add('active');
+    render(btn.dataset.tab);
+  });
+
+  function render(tab) {
+    if (tab === 'info') return renderInfo();
+    if (tab === 'phases') return renderPhases();
+    if (tab === 'tasks') return renderTasks();
+    if (tab === 'reports') return renderReports();
+    if (tab === 'team') return renderTeam();
+  }
+
+  // ============================================================== INFO ==
+  function row(labelAr, value) {
+    return '<tr><th style="width:38%">' + S.escapeHtml(labelAr) + '</th><td>' + value + '</td></tr>';
+  }
+
+  function renderInfo() {
+    tabBody.innerHTML = `
+      <div class="grid cols-2">
+        <div class="card">
+          <div class="card-head"><h3>بيانات المشروع</h3></div>
+          <div class="table-wrap" style="border:0">
+            <table>
+              ${row('الوصف', S.escapeHtml(p.descriptionAr || '—'))}
+              ${row('المساحة', p.areaM2 ? '<span class="num">' + S.formatNumber(p.areaM2) + '</span> م²' : '—')}
+              ${row('عدد الأدوار', p.floors !== null && p.floors !== undefined ? '<span class="num">' + p.floors + '</span>' : '—')}
+              ${row('الحي', S.escapeHtml(p.district || '—'))}
+              ${row('تاريخ البداية', S.formatDate(p.startDate))}
+              ${row('الانتهاء المتوقع', S.formatDate(p.expectedEndDate))}
+              ${row('الانتهاء الفعلي', S.formatDate(p.actualEndDate))}
+            </table>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-head"><h3>الميزانية والأطراف</h3></div>
+          <div class="table-wrap" style="border:0">
+            <table>
+              ${row('الميزانية المعتمدة', '<span class="money">' + S.formatSAR(p.budget?.approved || 0) + '</span>')}
+              ${row('المصروف', '<span class="money">' + S.formatSAR(p.budget?.spent || 0) + '</span>')}
+              ${row('المتبقي', '<span class="money bold">' + S.formatSAR((p.budget?.approved || 0) - (p.budget?.spent || 0)) + '</span>')}
+              ${row('المالك', S.escapeHtml(p.owner?.name || '—'))}
+              ${row('المقاول', S.escapeHtml(p.contractor?.name || 'لم يُحدَّد بعد'))}
+              ${row('المهندس الاستشاري', S.escapeHtml(p.engineer?.name || 'لم يُحدَّد بعد'))}
+            </table>
+          </div>
+          ${(detail.allowedNextStatuses || []).length > 0 && canManage ? `
+            <div class="mt-2">
+              <label class="bold small" for="status-select">تغيير حالة المشروع</label>
+              <div class="flex mt-1">
+                <select id="status-select" style="flex:1;padding:9px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink);font-family:inherit">
+                  ${detail.allowedNextStatuses.map((s) =>
+                    '<option value="' + s + '">' + S.escapeHtml(S.label('projectStatus', s)) + '</option>').join('')}
+                </select>
+                <button class="btn sm" id="status-btn" type="button">تحديث</button>
+              </div>
+            </div>` : ''}
+        </div>
+      </div>`;
+
+    document.getElementById('status-btn')?.addEventListener('click', async () => {
+      const status = document.getElementById('status-select').value;
+      const okConfirm = await S.confirmDialog(
+        'سيتم تغيير حالة المشروع إلى "' + S.label('projectStatus', status) + '". هل تريد المتابعة؟'
+      );
+      if (!okConfirm) return;
+      try {
+        const res = await S.api.patch('/api/projects/' + projectId + '/status', { status });
+        S.toast(res.message, 'success');
+        setTimeout(() => location.reload(), 800);
+      } catch { /* toast already shown */ }
+    });
+  }
+
+  // ============================================================ PHASES ==
+  async function renderPhases() {
+    tabBody.innerHTML = '<div class="card"><div class="skeleton" style="height:120px"></div></div>';
+
+    let data;
+    try {
+      const res = await S.api.get('/api/projects/' + projectId + '/phases');
+      data = res.data;
+    } catch (err) {
+      tabBody.innerHTML = '<div class="alert error">تعذّر تحميل المراحل.</div>';
+      return;
+    }
+
+    tabBody.innerHTML = `
+      <div class="card">
+        <div class="card-head">
+          <h3>مراحل التنفيذ</h3>
+          ${canManage ? '<button class="btn amber sm" id="add-phase" type="button">+ مرحلة</button>' : ''}
+        </div>
+        ${data.phases.length === 0
+          ? S.emptyState('لم تُعرَّف مراحل لهذا المشروع.', { icon: '📐' })
+          : `<div class="table-wrap">
+              <table>
+                <thead><tr><th>#</th><th>المرحلة</th><th>الوزن</th><th>الإنجاز</th>
+                  <th>الحالة</th><th>المخطط</th><th></th></tr></thead>
+                <tbody>${data.phases.map((ph) => `
+                  <tr>
+                    <td class="num faint">${ph.order + 1}</td>
+                    <td class="bold">${S.escapeHtml(ph.nameAr)}</td>
+                    <td class="num">${ph.weight}%</td>
+                    <td>${S.progressBar(ph.progressPercent)}</td>
+                    <td>${S.badge('phaseStatus', ph.status)}</td>
+                    <td class="tiny faint">${S.formatDate(ph.plannedStart)} → ${S.formatDate(ph.plannedEnd)}</td>
+                    <td>${canManage
+                      ? '<button class="btn ghost sm" data-edit-phase="' + ph._id
+                        + '" data-progress="' + ph.progressPercent + '">تحديث</button>' : ''}</td>
+                  </tr>`).join('')}
+                </tbody>
+              </table>
+            </div>`}
+        <p class="small muted mt-2 mb-0">
+          مجموع الأوزان: <span class="num bold">${data.weightCheck.sum}%</span>
+          — نسبة إنجاز المشروع المحسوبة: <span class="num bold">${data.projectProgress}%</span>
+        </p>
+      </div>`;
+
+    document.getElementById('add-phase')?.addEventListener('click', () => {
+      S.modal({
+        title: 'إضافة مرحلة',
+        bodyHtml: `
+          <form id="phase-form" novalidate>
+            <div class="field">
+              <label for="ph-name">اسم المرحلة <span class="req">*</span></label>
+              <input id="ph-name" name="nameAr" required maxlength="200" placeholder="مثال: الأعمال الترابية">
+              <div class="err"></div>
+            </div>
+            <div class="field">
+              <label for="ph-weight">الوزن من إجمالي المشروع (%) <span class="req">*</span></label>
+              <input id="ph-weight" name="weight" type="number" min="0" max="100" step="0.1" required>
+              <div class="help">مجموع أوزان المراحل يجب أن يساوي 100%. المتبقي حالياً: ${Math.max(0, 100 - data.weightCheck.sum)}%</div>
+              <div class="err"></div>
+            </div>
+            <div class="field-row">
+              <div class="field">
+                <label for="ph-start">البداية المخططة</label>
+                <input id="ph-start" name="plannedStart" type="date">
+                <div class="err"></div>
+              </div>
+              <div class="field">
+                <label for="ph-end">النهاية المخططة</label>
+                <input id="ph-end" name="plannedEnd" type="date">
+                <div class="err"></div>
+              </div>
+            </div>
+            <div class="field">
+              <label for="ph-budget">الميزانية المخصصة (ر.س)</label>
+              <input id="ph-budget" name="budgetAllocated" type="number" min="0" step="0.01">
+            </div>
+            <button class="btn amber block" type="submit">إضافة</button>
+          </form>`,
+        onOpen: (mb, close) => {
+          S.onSubmit(mb.querySelector('#phase-form'), async (formData) => {
+            const res = await S.api.post('/api/projects/' + projectId + '/phases', formData);
+            S.toast(res.message, 'success');
+            if (res.meta?.warning) S.toast(res.meta.warning, 'warn', 7000);
+            close();
+            renderPhases();
+          });
+        },
+      });
+    });
+
+    tabBody.querySelectorAll('[data-edit-phase]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const phaseId = btn.dataset.editPhase;
+        S.modal({
+          title: 'تحديث المرحلة',
+          bodyHtml: `
+            <form id="up-form" novalidate>
+              <div class="field">
+                <label for="up-progress">نسبة الإنجاز (%)</label>
+                <input id="up-progress" name="progressPercent" type="number" min="0" max="100" step="0.1" value="${btn.dataset.progress}">
+                <div class="err"></div>
+              </div>
+              <div class="field">
+                <label for="up-status">الحالة</label>
+                <select id="up-status" name="status">
+                  <option value="">— بدون تغيير —</option>
+                  <option value="not_started">لم تبدأ</option>
+                  <option value="in_progress">قيد التنفيذ</option>
+                  <option value="completed">مكتملة</option>
+                  <option value="on_hold">متوقفة</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="up-spent">المصروف (ر.س)</label>
+                <input id="up-spent" name="budgetSpent" type="number" min="0" step="0.01">
+              </div>
+              <button class="btn block" type="submit">حفظ</button>
+            </form>`,
+          onOpen: (mb, close) => {
+            S.onSubmit(mb.querySelector('#up-form'), async (formData) => {
+              const res = await S.api.patch('/api/phases/' + phaseId, formData);
+              S.toast(res.message + ' — إنجاز المشروع: ' + res.data.projectProgress + '%', 'success');
+              close();
+              renderPhases();
+            });
+          },
+        });
+      });
+    });
+  }
+
+  // ============================================================= TASKS ==
+  async function renderTasks() {
+    tabBody.innerHTML = '<div class="card"><div class="skeleton" style="height:120px"></div></div>';
+
+    let data, meta;
+    try {
+      const res = await S.api.get('/api/projects/' + projectId + '/tasks', { limit: 50 });
+      data = res.data;
+      meta = res.meta;
+    } catch {
+      tabBody.innerHTML = '<div class="alert error">تعذّر تحميل المهام.</div>';
+      return;
+    }
+
+    const sum = meta.summary || { byStatus: {}, total: 0, overdue: 0 };
+
+    tabBody.innerHTML = `
+      <div class="card">
+        <div class="card-head">
+          <h3>المهام</h3>
+          ${canManage ? '<button class="btn amber sm" id="add-task" type="button">+ مهمة</button>' : ''}
+        </div>
+        <div class="flex wrap mb-2">
+          ${Object.entries(sum.byStatus).map(([status, count]) =>
+            '<span class="badge">' + S.escapeHtml(S.label('taskStatus', status)) + ': <span class="num">' + count + '</span></span>'
+          ).join('')}
+          ${sum.overdue > 0 ? '<span class="badge red">متأخرة: <span class="num">' + sum.overdue + '</span></span>' : ''}
+        </div>
+        ${data.length === 0
+          ? S.emptyState('لا توجد مهام.', { icon: '✅' })
+          : `<div class="table-wrap">
+              <table>
+                <thead><tr><th>المهمة</th><th>المرحلة</th><th>المسؤول</th>
+                  <th>الأولوية</th><th>الاستحقاق</th><th>الحالة</th><th></th></tr></thead>
+                <tbody>${data.map((t) => `
+                  <tr>
+                    <td class="bold">${S.escapeHtml(t.titleAr)}</td>
+                    <td class="small faint">${S.escapeHtml(t.phase?.nameAr || '—')}</td>
+                    <td class="small">${S.escapeHtml(t.assignedTo?.name || '—')}</td>
+                    <td class="small">${S.escapeHtml(S.label('priority', t.priority))}</td>
+                    <td class="small ${t.isOverdue ? 'bold' : 'faint'}" style="${t.isOverdue ? 'color:var(--red-600)' : ''}">
+                      ${S.formatDate(t.dueDate)}</td>
+                    <td>${S.badge('taskStatus', t.status)}</td>
+                    <td>
+                      <select class="task-status" data-id="${t._id}"
+                        style="padding:5px;border:1px solid var(--line);border-radius:6px;background:var(--surface);color:var(--ink);font-family:inherit;font-size:12.5px">
+                        ${['todo', 'in_progress', 'review', 'done', 'blocked'].map((s) =>
+                          '<option value="' + s + '"' + (s === t.status ? ' selected' : '') + '>'
+                          + S.escapeHtml(S.label('taskStatus', s)) + '</option>').join('')}
+                      </select>
+                    </td>
+                  </tr>`).join('')}
+                </tbody>
+              </table>
+            </div>`}
+      </div>`;
+
+    tabBody.querySelectorAll('.task-status').forEach((select) => {
+      select.addEventListener('change', async () => {
+        try {
+          await S.api.patch('/api/tasks/' + select.dataset.id, { status: select.value });
+          S.toast('تم تحديث حالة المهمة.', 'success', 2200);
+          renderTasks();
+        } catch { renderTasks(); }
+      });
+    });
+
+    document.getElementById('add-task')?.addEventListener('click', async () => {
+      let phases = [];
+      try {
+        const res = await S.api.get('/api/projects/' + projectId + '/phases', null, { silent: true });
+        phases = res.data.phases || [];
+      } catch { /* phase select stays empty */ }
+
+      const members = [p.owner, p.contractor, p.engineer]
+        .filter(Boolean)
+        .concat((p.team || []).map((m) => m.user).filter(Boolean));
+
+      S.modal({
+        title: 'مهمة جديدة',
+        bodyHtml: `
+          <form id="task-form" novalidate>
+            <div class="field">
+              <label for="t-title">عنوان المهمة <span class="req">*</span></label>
+              <input id="t-title" name="titleAr" required maxlength="250">
+              <div class="err"></div>
+            </div>
+            <div class="field">
+              <label for="t-desc">الوصف</label>
+              <textarea id="t-desc" name="descriptionAr" maxlength="3000"></textarea>
+            </div>
+            <div class="field-row">
+              <div class="field">
+                <label for="t-phase">المرحلة</label>
+                <select id="t-phase" name="phase">
+                  <option value="">—</option>
+                  ${phases.map((ph) => '<option value="' + ph._id + '">' + S.escapeHtml(ph.nameAr) + '</option>').join('')}
+                </select>
+              </div>
+              <div class="field">
+                <label for="t-assignee">المسؤول</label>
+                <select id="t-assignee" name="assignedTo">
+                  <option value="">—</option>
+                  ${members.map((m) => '<option value="' + m._id + '">' + S.escapeHtml(m.name) + '</option>').join('')}
+                </select>
+                <div class="help">أعضاء فريق المشروع فقط.</div>
+              </div>
+            </div>
+            <div class="field-row">
+              <div class="field">
+                <label for="t-priority">الأولوية</label>
+                <select id="t-priority" name="priority">
+                  <option value="low">منخفضة</option>
+                  <option value="medium" selected>متوسطة</option>
+                  <option value="high">عالية</option>
+                  <option value="urgent">عاجلة</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="t-due">تاريخ الاستحقاق</label>
+                <input id="t-due" name="dueDate" type="date">
+                <div class="err"></div>
+              </div>
+            </div>
+            <button class="btn amber block" type="submit">إضافة المهمة</button>
+          </form>`,
+        onOpen: (mb, close) => {
+          S.onSubmit(mb.querySelector('#task-form'), async (formData) => {
+            const res = await S.api.post('/api/projects/' + projectId + '/tasks', formData);
+            S.toast(res.message, 'success');
+            close();
+            renderTasks();
+          });
+        },
+      });
+    });
+  }
+
+  // =========================================================== REPORTS ==
+  async function renderReports() {
+    tabBody.innerHTML = '<div class="card"><div class="skeleton" style="height:120px"></div></div>';
+
+    let items = [];
+    try {
+      const res = await S.api.get('/api/projects/' + projectId + '/reports', { limit: 30 });
+      items = res.data || [];
+    } catch {
+      tabBody.innerHTML = '<div class="alert error">تعذّر تحميل التقارير.</div>';
+      return;
+    }
+
+    const canReport = ['contractor', 'engineer', 'admin'].includes(user.role);
+    const canApprove = ['client', 'engineer', 'admin'].includes(user.role);
+
+    tabBody.innerHTML = `
+      <div class="card">
+        <div class="card-head">
+          <h3>تقارير التقدم الميدانية</h3>
+          ${canReport ? '<button class="btn amber sm" id="add-report" type="button">+ تقرير</button>' : ''}
+        </div>
+        ${items.length === 0
+          ? S.emptyState('لا توجد تقارير مسجَّلة.', { icon: '📝' })
+          : '<div class="timeline">' + items.map((r) => `
+              <div class="timeline-item ${r.isApproved ? 'done' : ''}">
+                <div class="flex between wrap">
+                  <div>
+                    <span class="bold">${S.formatDate(r.reportDate)}</span>
+                    <span class="badge ${r.isApproved ? 'green' : r.isRejected ? 'red' : 'amber'}">
+                      ${r.isApproved ? 'معتمد' : r.isRejected ? 'مرفوض' : 'بانتظار الاعتماد'}</span>
+                    <span class="badge navy num">${r.progressPercent}%</span>
+                  </div>
+                  <div class="tiny faint">
+                    ${S.escapeHtml(r.reportedBy?.name || '')}
+                    ${r.phase ? ' · ' + S.escapeHtml(r.phase.nameAr) : ''}
+                  </div>
+                </div>
+                <p class="small mt-1 mb-0">${S.escapeHtml(r.workDoneAr)}</p>
+                ${r.issuesAr ? '<p class="small mb-0" style="color:var(--amber-600)"><strong>معوقات:</strong> ' + S.escapeHtml(r.issuesAr) + '</p>' : ''}
+                ${r.manpowerCount ? '<div class="tiny faint">العمالة: <span class="num">' + r.manpowerCount + '</span></div>' : ''}
+                ${r.isRejected && r.rejectionReasonAr
+                  ? '<p class="small mb-0" style="color:var(--red-600)"><strong>سبب الرفض:</strong> ' + S.escapeHtml(r.rejectionReasonAr) + '</p>' : ''}
+                ${canApprove && !r.isApproved && !r.isRejected ? `
+                  <div class="btn-row mt-1">
+                    <button class="btn green sm" data-approve="${r._id}" type="button">اعتماد</button>
+                    <button class="btn ghost sm" data-reject="${r._id}" type="button">رفض</button>
+                  </div>` : ''}
+              </div>`).join('') + '</div>'}
+      </div>`;
+
+    tabBody.querySelectorAll('[data-approve]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const okConfirm = await S.confirmDialog(
+          'اعتماد التقرير سيحدّث نسبة إنجاز المرحلة رسمياً. هل تريد المتابعة؟',
+          { confirmLabel: 'اعتماد' }
+        );
+        if (!okConfirm) return;
+        try {
+          const res = await S.api.post('/api/reports/' + btn.dataset.approve + '/approve', {});
+          S.toast(res.message, 'success');
+          renderReports();
+        } catch { /* toast shown */ }
+      });
+    });
+
+    tabBody.querySelectorAll('[data-reject]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        S.modal({
+          title: 'رفض التقرير',
+          bodyHtml: `
+            <form id="rej-form" novalidate>
+              <div class="field">
+                <label for="rej">سبب الرفض <span class="req">*</span></label>
+                <textarea id="rej" name="reasonAr" required minlength="5" maxlength="1000"></textarea>
+                <div class="err"></div>
+              </div>
+              <button class="btn red block" type="submit">رفض التقرير</button>
+            </form>`,
+          onOpen: (mb, close) => {
+            S.onSubmit(mb.querySelector('#rej-form'), async (formData) => {
+              const res = await S.api.post('/api/reports/' + btn.dataset.reject + '/reject', formData);
+              S.toast(res.message, 'success');
+              close();
+              renderReports();
+            });
+          },
+        });
+      });
+    });
+
+    document.getElementById('add-report')?.addEventListener('click', async () => {
+      let phases = [];
+      try {
+        const res = await S.api.get('/api/projects/' + projectId + '/phases', null, { silent: true });
+        phases = res.data.phases || [];
+      } catch { /* ignore */ }
+
+      S.modal({
+        title: 'تقرير تقدم جديد',
+        bodyHtml: `
+          <form id="rep-form" novalidate>
+            <div class="field-row">
+              <div class="field">
+                <label for="rp-phase">المرحلة</label>
+                <select id="rp-phase" name="phase">
+                  <option value="">— بدون مرحلة —</option>
+                  ${phases.map((ph) => '<option value="' + ph._id + '">' + S.escapeHtml(ph.nameAr)
+                    + ' (' + ph.progressPercent + '%)</option>').join('')}
+                </select>
+                <div class="help">اختيار مرحلة يسمح بتحديث نسبة إنجازها بعد الاعتماد.</div>
+              </div>
+              <div class="field">
+                <label for="rp-date">تاريخ التقرير</label>
+                <input id="rp-date" name="reportDate" type="date" value="${new Date().toISOString().slice(0, 10)}">
+                <div class="err"></div>
+              </div>
+            </div>
+            <div class="field">
+              <label for="rp-progress">نسبة الإنجاز التراكمية (%) <span class="req">*</span></label>
+              <input id="rp-progress" name="progressPercent" type="number" min="0" max="100" step="0.1" required>
+              <div class="err"></div>
+            </div>
+            <div class="field">
+              <label for="rp-work">الأعمال المنفذة <span class="req">*</span></label>
+              <textarea id="rp-work" name="workDoneAr" required minlength="10" maxlength="5000"></textarea>
+              <div class="err"></div>
+            </div>
+            <div class="field">
+              <label for="rp-issues">المعوقات</label>
+              <textarea id="rp-issues" name="issuesAr" maxlength="3000"></textarea>
+            </div>
+            <div class="field-row">
+              <div class="field">
+                <label for="rp-manpower">عدد العمالة</label>
+                <input id="rp-manpower" name="manpowerCount" type="number" min="0" step="1">
+                <div class="err"></div>
+              </div>
+              <div class="field">
+                <label for="rp-weather">حالة الطقس</label>
+                <input id="rp-weather" name="weatherAr" maxlength="60" placeholder="صحو / حار / أمطار">
+              </div>
+            </div>
+            <div class="field">
+              <label for="rp-safety">حوادث السلامة</label>
+              <input id="rp-safety" name="safetyIncidents" type="number" min="0" step="1" value="0">
+            </div>
+            <button class="btn amber block" type="submit">تسجيل التقرير</button>
+          </form>`,
+        onOpen: (mb, close) => {
+          S.onSubmit(mb.querySelector('#rep-form'), async (formData) => {
+            try {
+              const res = await S.api.post('/api/projects/' + projectId + '/reports', formData, { silent: true });
+              S.toast(res.message, 'success');
+              close();
+              renderReports();
+            } catch (err) {
+              S.toast(err.message, 'error', 7000);
+              throw err;
+            }
+          });
+        },
+      });
+    });
+  }
+
+  // ============================================================== TEAM ==
+  function renderTeam() {
+    const canManageTeam = ['client', 'admin'].includes(user.role);
+
+    tabBody.innerHTML = `
+      <div class="card">
+        <div class="card-head">
+          <h3>فريق المشروع</h3>
+          ${canManageTeam ? '<button class="btn amber sm" id="add-member" type="button">+ عضو</button>' : ''}
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>العضو</th><th>الدور</th><th>الدور في المشروع</th><th></th></tr></thead>
+            <tbody>
+              ${[
+                { u: p.owner, fixed: 'مالك المشروع' },
+                { u: p.contractor, fixed: 'المقاول' },
+                { u: p.engineer, fixed: 'المهندس الاستشاري' },
+              ].filter((e) => e.u).map((e) => `
+                <tr>
+                  <td class="bold">${S.escapeHtml(e.u.name)}</td>
+                  <td class="small">${S.escapeHtml(S.label('role', e.u.role))}</td>
+                  <td class="small faint">${S.escapeHtml(e.fixed)}</td>
+                  <td></td>
+                </tr>`).join('')}
+              ${(p.team || []).map((m) => `
+                <tr>
+                  <td class="bold">${S.escapeHtml(m.user?.name || '—')}</td>
+                  <td class="small">${S.escapeHtml(S.label('role', m.user?.role))}</td>
+                  <td class="small faint">${S.escapeHtml(m.roleAr || 'عضو فريق')}</td>
+                  <td>${canManageTeam && m.user
+                    ? '<button class="btn ghost sm" data-remove="' + m.user._id + '">إزالة</button>' : ''}</td>
+                </tr>`).join('')}
+            </tbody>
+          </table>
+        </div>
+      </div>`;
+
+    tabBody.querySelectorAll('[data-remove]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const okConfirm = await S.confirmDialog('إزالة هذا العضو من فريق المشروع؟', { danger: true, confirmLabel: 'إزالة' });
+        if (!okConfirm) return;
+        try {
+          const res = await S.api.del('/api/projects/' + projectId + '/team/' + btn.dataset.remove);
+          S.toast(res.message, 'success');
+          setTimeout(() => location.reload(), 700);
+        } catch { /* toast shown */ }
+      });
+    });
+
+    document.getElementById('add-member')?.addEventListener('click', () => {
+      S.modal({
+        title: 'إضافة عضو للفريق',
+        bodyHtml: `
+          <form id="mem-form" novalidate>
+            <div class="field">
+              <label for="m-id">مُعرّف المستخدم <span class="req">*</span></label>
+              <input id="m-id" name="userId" required dir="ltr" placeholder="507f1f77bcf86cd799439011">
+              <div class="help">يمكن للمستخدم العثور على مُعرّفه في صفحة ملفه الشخصي.</div>
+              <div class="err"></div>
+            </div>
+            <div class="field">
+              <label for="m-role">الدور في المشروع</label>
+              <input id="m-role" name="roleAr" maxlength="60" placeholder="مشرف موقع">
+            </div>
+            <button class="btn amber block" type="submit">إضافة</button>
+          </form>`,
+        onOpen: (mb, close) => {
+          S.onSubmit(mb.querySelector('#mem-form'), async (formData) => {
+            const res = await S.api.post('/api/projects/' + projectId + '/team', formData);
+            S.toast(res.message, 'success');
+            close();
+            setTimeout(() => location.reload(), 700);
+          });
+        },
+      });
+    });
+  }
+
+  renderInfo();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>تسجيل الدخول — منصة البناء الذكي</title>
+<link rel="stylesheet" href="/css/app.css">
+</head>
+<body class="auth-page">
+
+<div class="auth-card">
+  <div class="logo">🏗️ منصة البناء الذكي</div>
+  <p class="tagline">إدارة المشاريع الإنشائية والمناقصات</p>
+
+  <div class="tabs">
+    <button type="button" id="tab-login" class="active">تسجيل الدخول</button>
+    <button type="button" id="tab-register">حساب جديد</button>
+  </div>
+
+  <div id="notice"></div>
+
+  <!-- ============================ LOGIN ============================ -->
+  <form id="login-form" novalidate>
+    <div class="field">
+      <label for="l-email">البريد الإلكتروني <span class="req">*</span></label>
+      <input id="l-email" name="email" type="email" autocomplete="email" required dir="ltr">
+      <div class="err"></div>
+    </div>
+    <div class="field">
+      <label for="l-password">كلمة المرور <span class="req">*</span></label>
+      <input id="l-password" name="password" type="password" autocomplete="current-password" required>
+      <div class="err"></div>
+    </div>
+    <button class="btn block" type="submit">تسجيل الدخول</button>
+    <p class="center small mt-2 mb-0">
+      <a href="#" id="forgot-link">نسيت كلمة المرور؟</a>
+    </p>
+  </form>
+
+  <!-- ========================== REGISTER =========================== -->
+  <form id="register-form" class="hidden" novalidate>
+    <div class="field">
+      <label for="r-name">الاسم الكامل <span class="req">*</span></label>
+      <input id="r-name" name="name" type="text" autocomplete="name" required>
+      <div class="err"></div>
+    </div>
+    <div class="field">
+      <label for="r-email">البريد الإلكتروني <span class="req">*</span></label>
+      <input id="r-email" name="email" type="email" autocomplete="email" required dir="ltr">
+      <div class="err"></div>
+    </div>
+    <div class="field">
+      <label for="r-role">نوع الحساب <span class="req">*</span></label>
+      <select id="r-role" name="role" required>
+        <option value="client">مالك مشروع</option>
+        <option value="contractor">مقاول</option>
+        <option value="engineer">مهندس استشاري</option>
+        <option value="supplier">مورّد</option>
+      </select>
+      <div class="help">يحدد نوع الحساب ما تستطيع فعله في المنصة. لا يمكن تغييره لاحقاً إلا من الإدارة.</div>
+    </div>
+    <div class="field-row">
+      <div class="field">
+        <label for="r-phone">رقم الجوال</label>
+        <input id="r-phone" name="phone" type="tel" placeholder="05XXXXXXXX" dir="ltr" autocomplete="tel">
+        <div class="err"></div>
+      </div>
+      <div class="field">
+        <label for="r-city">المدينة</label>
+        <input id="r-city" name="city" type="text" autocomplete="address-level2">
+        <div class="err"></div>
+      </div>
+    </div>
+    <div class="field" id="company-field">
+      <label for="r-company">اسم الشركة</label>
+      <input id="r-company" name="companyName" type="text" autocomplete="organization">
+      <div class="err"></div>
+    </div>
+    <div class="field">
+      <label for="r-password">كلمة المرور <span class="req">*</span></label>
+      <input id="r-password" name="password" type="password" autocomplete="new-password" required>
+      <div class="help">8 أحرف على الأقل، وتحتوي على حرف ورقم.</div>
+      <div class="err"></div>
+    </div>
+    <button class="btn amber block" type="submit">إنشاء الحساب</button>
+    <p class="center tiny muted mt-2 mb-0">
+      سنرسل رابط تأكيد إلى بريدك الإلكتروني. يجب تأكيده قبل تسجيل الدخول.
+    </p>
+  </form>
+
+  <p class="center small mt-3 mb-0"><a href="/">← العودة للصفحة الرئيسية</a></p>
+</div>
+
+<script src="/js/app.js"></script>
+<script>
+(function () {
+  const { api, toast, onSubmit, modal, escapeHtml, store, qs } = window.SCP;
+
+  const loginForm = document.getElementById('login-form');
+  const registerForm = document.getElementById('register-form');
+  const tabLogin = document.getElementById('tab-login');
+  const tabRegister = document.getElementById('tab-register');
+  const notice = document.getElementById('notice');
+
+  function showTab(which) {
+    const isLogin = which === 'login';
+    tabLogin.classList.toggle('active', isLogin);
+    tabRegister.classList.toggle('active', !isLogin);
+    loginForm.classList.toggle('hidden', !isLogin);
+    registerForm.classList.toggle('hidden', isLogin);
+    notice.innerHTML = '';
+  }
+
+  tabLogin.addEventListener('click', () => showTab('login'));
+  tabRegister.addEventListener('click', () => showTab('register'));
+  if (location.hash === '#register') showTab('register');
+
+  // The company field only matters for business accounts.
+  const roleSelect = document.getElementById('r-role');
+  const companyField = document.getElementById('company-field');
+  function syncCompanyField() {
+    companyField.classList.toggle('hidden', roleSelect.value === 'client');
+  }
+  roleSelect.addEventListener('change', syncCompanyField);
+  syncCompanyField();
+
+  function setNotice(html, kind = 'warn') {
+    notice.innerHTML = '<div class="alert ' + kind + '">' + html + '</div>';
+  }
+
+  // ------------------------------------------------------------- resend --
+  function offerResend(email) {
+    setNotice(
+      'لم يتم تأكيد بريدك الإلكتروني بعد. '
+      + '<button class="btn sm amber mt-1" id="resend-btn" type="button">إعادة إرسال رابط التنشيط</button>'
+    );
+    document.getElementById('resend-btn').addEventListener('click', async function () {
+      this.disabled = true;
+      this.innerHTML = '<span class="spinner"></span> جارٍ الإرسال...';
+      try {
+        const res = await api.post('/api/auth/resend-verification', { email });
+        setNotice(escapeHtml(res.message), 'success');
+      } catch (err) {
+        this.disabled = false;
+        this.textContent = 'إعادة إرسال رابط التنشيط';
+      }
+    });
+  }
+
+  // -------------------------------------------------------------- login --
+  onSubmit(loginForm, async (data) => {
+    try {
+      const res = await api.post('/api/auth/login', data, { silent: true });
+      store.token = res.data.token;
+      store.user = res.data.user;
+      toast(res.message, 'success', 2500);
+
+      const next = qs('next');
+      const safeNext = next && next.startsWith('/') && !next.startsWith('//') ? next : '/dashboard.html';
+      setTimeout(() => { location.href = safeNext; }, 600);
+    } catch (err) {
+      if (err.code === 'EMAIL_NOT_VERIFIED') {
+        offerResend(err.body?.email || data.email);
+      } else if (err.code === 'ACCOUNT_SUSPENDED') {
+        setNotice(escapeHtml(err.message), 'error');
+      } else {
+        setNotice(escapeHtml(err.message), 'error');
+      }
+      throw err;
+    }
+  });
+
+  // ----------------------------------------------------------- register --
+  onSubmit(registerForm, async (data) => {
+    try {
+      const res = await api.post('/api/auth/register', data, { silent: true });
+      registerForm.reset();
+      syncCompanyField();
+      showTab('login');
+      setNotice('<strong>تم إنشاء حسابك.</strong><br>' + escapeHtml(res.message), 'success');
+
+      if (res.data && res.data.emailSent === false) {
+        setNotice(
+          '<strong>تم إنشاء حسابك</strong>، لكن تعذّر إرسال رسالة التنشيط حالياً.<br>'
+          + 'الرجاء استخدام زر إعادة الإرسال بعد قليل، أو التواصل مع الدعم.',
+          'warn'
+        );
+      }
+    } catch (err) {
+      if (err.code === 'EMAIL_IN_USE') {
+        showTab('login');
+        setNotice(escapeHtml(err.message), 'warn');
+      } else {
+        setNotice(escapeHtml(err.message), 'error');
+      }
+      throw err;
+    }
+  });
+
+  // ------------------------------------------------------ forgot password --
+  document.getElementById('forgot-link').addEventListener('click', (event) => {
+    event.preventDefault();
+    modal({
+      title: 'إعادة تعيين كلمة المرور',
+      bodyHtml: `
+        <p class="small muted">أدخل بريدك الإلكتروني وسنرسل إليك رابطاً لإعادة تعيين كلمة المرور.</p>
+        <form id="forgot-form" novalidate>
+          <div class="field">
+            <label for="f-email">البريد الإلكتروني</label>
+            <input id="f-email" name="email" type="email" required dir="ltr">
+            <div class="err"></div>
+          </div>
+          <button class="btn block" type="submit">إرسال الرابط</button>
+        </form>
+        <div id="forgot-result" class="mt-2"></div>`,
+      onOpen: (body, close) => {
+        const form = body.querySelector('#forgot-form');
+        onSubmit(form, async (data) => {
+          const res = await api.post('/api/auth/forgot-password', data);
+          body.querySelector('#forgot-result').innerHTML =
+            '<div class="alert success">' + escapeHtml(res.message) + '</div>';
+          form.classList.add('hidden');
+          setTimeout(close, 4500);
+        });
+      },
+    });
+  });
+})();
+</script>
+</body>
+</html>

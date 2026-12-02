@@ -1,0 +1,473 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>إدارة المنصة — منصة البناء الذكي</title>
+<link rel="stylesheet" href="/css/app.css">
+</head>
+<body>
+<div id="app"></div>
+
+<script src="/js/app.js"></script>
+<script>
+(async function () {
+  const S = window.SCP;
+  const session = await S.requireSession({ adminOnly: true });
+  if (!session) return;
+
+  const user = session.user;
+
+  const body = await S.mountShell({
+    active: '/admin.html',
+    user,
+    title: 'إدارة المنصة',
+    subtitle: 'المستخدمون، الاشتراكات، الخطط، وسجل التدقيق.',
+  });
+
+  body.innerHTML = `
+    <div id="stats" class="grid cols-4">
+      ${[0, 1, 2, 3].map(() => '<div class="stat"><div class="skeleton" style="height:52px"></div></div>').join('')}
+    </div>
+    <div class="tabs mt-2" id="tabs">
+      <button type="button" data-tab="subs" class="active">الاشتراكات <span id="pending-dot"></span></button>
+      <button type="button" data-tab="users">المستخدمون</button>
+      <button type="button" data-tab="plans">الخطط</button>
+      <button type="button" data-tab="audit">سجل التدقيق</button>
+    </div>
+    <div id="tab-body"></div>`;
+
+  const tabBody = document.getElementById('tab-body');
+
+  document.getElementById('tabs').addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-tab]');
+    if (!btn) return;
+    document.querySelectorAll('#tabs button').forEach((b) => b.classList.remove('active'));
+    btn.classList.add('active');
+    ({ subs: renderSubs, users: renderUsers, plans: renderPlans, audit: renderAudit })[btn.dataset.tab]();
+  });
+
+  // ============================================================= STATS ==
+  try {
+    const res = await S.api.get('/api/admin/stats');
+    const d = res.data;
+
+    document.getElementById('stats').innerHTML = [
+      { label: 'المستخدمون', value: d.users.total,
+        hint: d.users.verified + ' مؤكد (' + d.users.verificationRate + '%)', cls: 'accent' },
+      { label: 'المشاريع النشطة', value: d.projects.active,
+        hint: d.projects.inProgress + ' قيد التنفيذ', cls: '' },
+      { label: 'اشتراكات نشطة', value: d.subscriptions.active,
+        hint: d.subscriptions.expiringSoon + ' تنتهي خلال أسبوع',
+        cls: d.subscriptions.expiringSoon > 0 ? 'bad' : 'good' },
+      { label: 'طلبات معلّقة', value: d.subscriptions.pending,
+        hint: 'بحاجة لمراجعة', cls: d.subscriptions.pending > 0 ? 'bad' : 'good' },
+    ].map((t) => `
+      <div class="stat ${t.cls}">
+        <div class="label">${S.escapeHtml(t.label)}</div>
+        <div class="value num">${t.value}</div>
+        <div class="hint">${S.escapeHtml(t.hint)}</div>
+      </div>`).join('');
+
+    if (d.subscriptions.pending > 0) {
+      document.getElementById('pending-dot').innerHTML =
+        '<span class="badge red num">' + d.subscriptions.pending + '</span>';
+    }
+
+    document.getElementById('stats').insertAdjacentHTML('afterend', `
+      <div class="grid cols-3 mt-2">
+        <div class="card">
+          <div class="card-head"><h3>المستخدمون حسب الدور</h3></div>
+          ${Object.entries(d.users.byRole).map(([role, count]) => `
+            <div class="flex between small" style="padding:5px 0">
+              <span>${S.escapeHtml(S.label('role', role))}</span>
+              <span class="num bold">${count}</span>
+            </div>`).join('')}
+        </div>
+        <div class="card">
+          <div class="card-head"><h3>المناقصات</h3></div>
+          ${Object.entries(d.tenders.byStatus).map(([status, count]) => `
+            <div class="flex between small" style="padding:5px 0">
+              <span>${S.escapeHtml(S.label('tenderStatus', status))}</span>
+              <span class="num bold">${count}</span>
+            </div>`).join('') || '<p class="muted small mb-0">لا توجد مناقصات.</p>'}
+        </div>
+        <div class="card">
+          <div class="card-head"><h3>ملخص مالي</h3></div>
+          <div class="flex between small" style="padding:5px 0">
+            <span>إجمالي المدفوعات المسجّلة</span>
+            <span class="money bold">${d.revenue.totalFormatted}</span>
+          </div>
+          <div class="flex between small" style="padding:5px 0">
+            <span>متوسط عرض السعر</span>
+            <span class="money bold">${S.formatSAR(d.bids.averageAmount, { decimals: 0 })}</span>
+          </div>
+          <div class="flex between small" style="padding:5px 0">
+            <span>إجمالي العروض</span>
+            <span class="num bold">${d.bids.total}</span>
+          </div>
+        </div>
+      </div>`);
+  } catch {
+    document.getElementById('stats').innerHTML =
+      '<div class="alert error">تعذّر تحميل الإحصائيات.</div>';
+  }
+
+  // ======================================================= SUBSCRIPTIONS ==
+  async function renderSubs(page = 1, status = 'pending') {
+    tabBody.innerHTML = '<div class="card"><div class="skeleton" style="height:120px"></div></div>';
+
+    let res;
+    try {
+      res = await S.api.get('/api/admin/subscriptions', { page, limit: 20, status });
+    } catch {
+      tabBody.innerHTML = '<div class="alert error">تعذّر تحميل الاشتراكات.</div>';
+      return;
+    }
+
+    const items = res.data || [];
+
+    tabBody.innerHTML = `
+      <div class="card">
+        <div class="card-head">
+          <h3>الاشتراكات</h3>
+          <select id="sub-status" style="padding:7px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink);font-family:inherit">
+            ${[['pending', 'بانتظار التفعيل'], ['active', 'نشط'], ['expired', 'منتهي'],
+               ['rejected', 'مرفوض'], ['cancelled', 'ملغي'], ['', 'الكل']]
+              .map(([v, l]) => '<option value="' + v + '"' + (v === status ? ' selected' : '') + '>'
+                + l + '</option>').join('')}
+          </select>
+        </div>
+        ${items.length === 0
+          ? S.emptyState('لا توجد اشتراكات بهذه الحالة.', { icon: '⭐' })
+          : `<div class="table-wrap"><table>
+              <thead><tr><th>المستخدم</th><th>الخطة</th><th>الدفع</th>
+                <th>تاريخ الطلب</th><th>الحالة</th><th></th></tr></thead>
+              <tbody>${items.map((s) => `
+                <tr>
+                  <td>
+                    <div class="bold">${S.escapeHtml(s.user?.name || '—')}</div>
+                    <div class="tiny faint" dir="ltr">${S.escapeHtml(s.user?.email || '')}</div>
+                    <div class="tiny faint">${S.escapeHtml(S.label('role', s.user?.role))}</div>
+                  </td>
+                  <td>
+                    <div class="bold">${S.escapeHtml(s.planSnapshot?.nameAr || s.plan?.nameAr || '—')}</div>
+                    <div class="tiny money">${S.formatSAR(s.planSnapshot?.priceSAR ?? s.plan?.priceSAR ?? 0, { decimals: 0 })}</div>
+                  </td>
+                  <td class="small">
+                    ${S.escapeHtml({ bank_transfer: 'تحويل بنكي', cash: 'نقداً', cheque: 'شيك', free: 'مجاني', other: 'أخرى' }[s.paymentMethod] || s.paymentMethod || '—')}
+                    ${s.paymentReference ? '<div class="tiny faint num">' + S.escapeHtml(s.paymentReference) + '</div>' : ''}
+                  </td>
+                  <td class="small">${S.formatDate(s.requestedAt || s.createdAt)}</td>
+                  <td>${S.badge('subscriptionStatus', s.status)}
+                    ${s.endsAt ? '<div class="tiny faint">حتى ' + S.formatDate(s.endsAt) + '</div>' : ''}</td>
+                  <td>${s.status === 'pending'
+                    ? '<div class="btn-row"><button class="btn green sm" data-approve="' + s._id + '">تفعيل</button>'
+                      + '<button class="btn ghost sm" data-reject="' + s._id + '">رفض</button></div>'
+                    : ''}</td>
+                </tr>`).join('')}
+              </tbody>
+            </table></div>`}
+        <div id="subs-pager"></div>
+      </div>`;
+
+    document.getElementById('sub-status').addEventListener('change', (e) =>
+      renderSubs(1, e.target.value)
+    );
+
+    document.getElementById('subs-pager').innerHTML = S.renderPager(
+      { ...res.meta, hasPrev: res.meta.page > 1, hasNext: res.meta.page < res.meta.pages },
+      (next) => renderSubs(next, status)
+    );
+
+    tabBody.querySelectorAll('[data-approve]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        S.modal({
+          title: 'تفعيل الاشتراك',
+          bodyHtml: `
+            <form id="ap-form" novalidate>
+              <div class="field">
+                <label for="ap-amount">المبلغ المُستلم (ر.س)</label>
+                <input id="ap-amount" name="amountPaidSAR" type="number" min="0" step="0.01">
+                <div class="err"></div>
+              </div>
+              <div class="field">
+                <label for="ap-days">مدة مخصصة (يوم)</label>
+                <input id="ap-days" name="durationDaysOverride" type="number" min="1" step="1">
+                <div class="help">اتركه فارغاً لاستخدام مدة الخطة الافتراضية.</div>
+                <div class="err"></div>
+              </div>
+              <div class="field">
+                <label for="ap-note">ملاحظة التفعيل</label>
+                <textarea id="ap-note" name="noteAr" maxlength="500"></textarea>
+              </div>
+              <button class="btn green block" type="submit">تفعيل الاشتراك</button>
+            </form>`,
+          onOpen: (mb, close) => {
+            S.onSubmit(mb.querySelector('#ap-form'), async (data) => {
+              const res2 = await S.api.post('/api/admin/subscriptions/' + btn.dataset.approve + '/approve', data);
+              S.toast(res2.message, 'success', 6000);
+              close();
+              renderSubs(page, status);
+            });
+          },
+        });
+      });
+    });
+
+    tabBody.querySelectorAll('[data-reject]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        S.modal({
+          title: 'رفض طلب الاشتراك',
+          bodyHtml: `
+            <p class="small muted">سيصل المستخدم إشعار وبريد إلكتروني بالسبب.</p>
+            <form id="rj-form" novalidate>
+              <div class="field">
+                <label for="rj">سبب الرفض <span class="req">*</span></label>
+                <textarea id="rj" name="reasonAr" required minlength="5" maxlength="500"></textarea>
+                <div class="err"></div>
+              </div>
+              <button class="btn red block" type="submit">رفض الطلب</button>
+            </form>`,
+          onOpen: (mb, close) => {
+            S.onSubmit(mb.querySelector('#rj-form'), async (data) => {
+              const res2 = await S.api.post('/api/admin/subscriptions/' + btn.dataset.reject + '/reject', data);
+              S.toast(res2.message, 'success');
+              close();
+              renderSubs(page, status);
+            });
+          },
+        });
+      });
+    });
+  }
+
+  // ============================================================= USERS ==
+  async function renderUsers(page = 1) {
+    tabBody.innerHTML = '<div class="card"><div class="skeleton" style="height:120px"></div></div>';
+
+    const q = document.getElementById('u-q')?.value || '';
+    const role = document.getElementById('u-role')?.value || '';
+
+    let res;
+    try {
+      res = await S.api.get('/api/admin/users', { page, limit: 20, q, role });
+    } catch {
+      tabBody.innerHTML = '<div class="alert error">تعذّر تحميل المستخدمين.</div>';
+      return;
+    }
+
+    const items = res.data || [];
+
+    tabBody.innerHTML = `
+      <div class="card">
+        <div class="card-head"><h3>المستخدمون</h3></div>
+        <div class="filters">
+          <div class="field">
+            <label for="u-q">بحث</label>
+            <input id="u-q" type="search" value="${S.escapeHtml(q)}" placeholder="الاسم أو البريد">
+          </div>
+          <div class="field">
+            <label for="u-role">الدور</label>
+            <select id="u-role">
+              <option value="">الكل</option>
+              ${['client', 'contractor', 'engineer', 'supplier', 'admin'].map((r) =>
+                '<option value="' + r + '"' + (r === role ? ' selected' : '') + '>'
+                + S.escapeHtml(S.label('role', r)) + '</option>').join('')}
+            </select>
+          </div>
+        </div>
+        <div class="table-wrap"><table>
+          <thead><tr><th>المستخدم</th><th>الدور</th><th>المدينة</th>
+            <th>التأكيد</th><th>آخر دخول</th><th></th></tr></thead>
+          <tbody>${items.length === 0
+            ? '<tr><td colspan="6" class="center muted">لا نتائج.</td></tr>'
+            : items.map((u) => `
+              <tr>
+                <td>
+                  <div class="bold">${S.escapeHtml(u.name)}</div>
+                  <div class="tiny faint" dir="ltr">${S.escapeHtml(u.email)}</div>
+                  ${u.companyName ? '<div class="tiny faint">' + S.escapeHtml(u.companyName) + '</div>' : ''}
+                </td>
+                <td class="small">${S.escapeHtml(S.label('role', u.role))}</td>
+                <td class="small">${S.escapeHtml(u.city || '—')}</td>
+                <td>${u.isVerified
+                  ? '<span class="badge green">مؤكد</span>'
+                  : '<span class="badge amber">غير مؤكد</span>'}
+                  ${u.isSuspended ? '<span class="badge red">موقوف</span>' : ''}</td>
+                <td class="small faint">${u.lastLoginAt ? S.relativeTime(u.lastLoginAt) : 'لم يسجّل دخول'}</td>
+                <td>
+                  <div class="btn-row">
+                    ${!u.isVerified ? '<button class="btn ghost sm" data-verify="' + u._id + '">تأكيد</button>' : ''}
+                    ${u.isSuspended
+                      ? '<button class="btn ghost sm" data-unsuspend="' + u._id + '">تنشيط</button>'
+                      : (u.role !== 'admin' ? '<button class="btn ghost sm" data-suspend="' + u._id + '">إيقاف</button>' : '')}
+                  </div>
+                </td>
+              </tr>`).join('')}
+          </tbody>
+        </table></div>
+        <div id="users-pager"></div>
+      </div>`;
+
+    let debounce = null;
+    document.getElementById('u-q').addEventListener('input', () => {
+      clearTimeout(debounce);
+      debounce = setTimeout(() => renderUsers(1), 400);
+    });
+    document.getElementById('u-role').addEventListener('change', () => renderUsers(1));
+
+    document.getElementById('users-pager').innerHTML = S.renderPager(res.meta, (next) => renderUsers(next));
+
+    tabBody.querySelectorAll('[data-verify]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        try {
+          const r = await S.api.post('/api/admin/users/' + btn.dataset.verify + '/verify', {});
+          S.toast(r.message, 'success');
+          renderUsers(page);
+        } catch { /* toast shown */ }
+      });
+    });
+
+    tabBody.querySelectorAll('[data-unsuspend]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        try {
+          const r = await S.api.post('/api/admin/users/' + btn.dataset.unsuspend + '/unsuspend', {});
+          S.toast(r.message, 'success');
+          renderUsers(page);
+        } catch { /* toast shown */ }
+      });
+    });
+
+    tabBody.querySelectorAll('[data-suspend]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        S.modal({
+          title: 'إيقاف الحساب',
+          bodyHtml: `
+            <form id="sus-form" novalidate>
+              <div class="field">
+                <label for="sr">سبب الإيقاف <span class="req">*</span></label>
+                <textarea id="sr" name="reasonAr" required minlength="5" maxlength="500"></textarea>
+                <div class="err"></div>
+              </div>
+              <button class="btn red block" type="submit">إيقاف الحساب</button>
+            </form>`,
+          onOpen: (mb, close) => {
+            S.onSubmit(mb.querySelector('#sus-form'), async (data) => {
+              const r = await S.api.post('/api/admin/users/' + btn.dataset.suspend + '/suspend', data);
+              S.toast(r.message, 'success');
+              close();
+              renderUsers(page);
+            });
+          },
+        });
+      });
+    });
+  }
+
+  // ============================================================= PLANS ==
+  async function renderPlans() {
+    tabBody.innerHTML = '<div class="card"><div class="skeleton" style="height:120px"></div></div>';
+
+    let plans;
+    try {
+      const res = await S.api.get('/api/admin/plans');
+      plans = res.data || [];
+    } catch {
+      tabBody.innerHTML = '<div class="alert error">تعذّر تحميل الخطط.</div>';
+      return;
+    }
+
+    tabBody.innerHTML = `
+      <div class="card">
+        <div class="card-head"><h3>خطط الاشتراك</h3></div>
+        <div class="alert small">
+          تعديل خطة لا يؤثر على المشتركين الحاليين: كل اشتراك يحفظ نسخة من حدود الخطة
+          وقت الاشتراك.
+        </div>
+        <div class="table-wrap"><table>
+          <thead><tr><th>الخطة</th><th>السعر</th><th>المدة</th>
+            <th>الحدود</th><th>مشتركون</th><th>الحالة</th><th></th></tr></thead>
+          <tbody>${plans.map((p) => `
+            <tr>
+              <td>
+                <div class="bold">${S.escapeHtml(p.nameAr)}</div>
+                <div class="tiny faint num">${S.escapeHtml(p.code)}</div>
+                ${p.isDefault ? '<span class="badge navy">الافتراضية</span>' : ''}
+              </td>
+              <td class="money">${p.priceSAR === 0 ? 'مجاناً' : S.formatSAR(p.priceSAR, { decimals: 0 })}</td>
+              <td class="num small">${p.durationDays > 0 ? p.durationDays + ' يوم' : 'مفتوحة'}</td>
+              <td class="tiny faint">
+                مشاريع: <span class="num">${p.limits.projects === -1 ? '∞' : p.limits.projects}</span> ·
+                مناقصات: <span class="num">${p.limits.tenders === -1 ? '∞' : p.limits.tenders}</span> ·
+                عروض/شهر: <span class="num">${p.limits.bidsPerMonth === -1 ? '∞' : p.limits.bidsPerMonth}</span>
+              </td>
+              <td class="num bold">${p.activeSubscribers}</td>
+              <td>${p.isActive ? '<span class="badge green">نشطة</span>' : '<span class="badge">معطّلة</span>'}</td>
+              <td><button class="btn ghost sm" data-toggle="${p._id}" data-active="${p.isActive}">
+                ${p.isActive ? 'تعطيل' : 'تنشيط'}</button></td>
+            </tr>`).join('')}
+          </tbody>
+        </table></div>
+      </div>`;
+
+    tabBody.querySelectorAll('[data-toggle]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const nextActive = btn.dataset.active !== 'true';
+        try {
+          const r = await S.api.patch('/api/admin/plans/' + btn.dataset.toggle, { isActive: nextActive });
+          S.toast(r.message, 'success');
+          renderPlans();
+        } catch { /* toast shown */ }
+      });
+    });
+  }
+
+  // ============================================================= AUDIT ==
+  async function renderAudit(page = 1) {
+    tabBody.innerHTML = '<div class="card"><div class="skeleton" style="height:120px"></div></div>';
+
+    let res;
+    try {
+      res = await S.api.get('/api/admin/audit', { page, limit: 30 });
+    } catch {
+      tabBody.innerHTML = '<div class="alert error">تعذّر تحميل سجل التدقيق.</div>';
+      return;
+    }
+
+    const items = res.data || [];
+
+    tabBody.innerHTML = `
+      <div class="card">
+        <div class="card-head"><h3>سجل التدقيق</h3></div>
+        ${items.length === 0
+          ? S.emptyState('السجل فارغ.', { icon: '📜' })
+          : `<div class="table-wrap"><table>
+              <thead><tr><th>التاريخ</th><th>المستخدم</th><th>الإجراء</th>
+                <th>العنصر</th><th>التغييرات</th></tr></thead>
+              <tbody>${items.map((a) => `
+                <tr>
+                  <td class="small nowrap">${S.formatDate(a.createdAt, { withTime: true })}</td>
+                  <td class="small">
+                    ${S.escapeHtml(a.actor?.name || a.actorEmail || 'النظام')}
+                    <div class="tiny faint">${S.escapeHtml(S.label('role', a.actorRole))}</div>
+                  </td>
+                  <td><span class="badge num" dir="ltr">${S.escapeHtml(a.action)}</span></td>
+                  <td class="tiny faint">${S.escapeHtml(a.entityType || '—')}</td>
+                  <td class="tiny faint" dir="ltr" style="max-width:280px;overflow:hidden;text-overflow:ellipsis">
+                    ${a.changes ? S.escapeHtml(JSON.stringify(a.changes)) : '—'}</td>
+                </tr>`).join('')}
+              </tbody>
+            </table></div>`}
+        <div id="audit-pager"></div>
+      </div>`;
+
+    document.getElementById('audit-pager').innerHTML =
+      S.renderPager(res.meta, (next) => renderAudit(next));
+  }
+
+  renderSubs();
+})();
+</script>
+</body>
+</html>

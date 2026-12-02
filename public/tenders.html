@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>المناقصات — منصة البناء الذكي</title>
+<link rel="stylesheet" href="/css/app.css">
+</head>
+<body>
+<div id="app"></div>
+
+<script src="/js/app.js"></script>
+<script>
+(async function () {
+  const S = window.SCP;
+  const session = await S.requireSession();
+  if (!session) return;
+
+  const user = session.user;
+  const canCreate = ['client', 'admin'].includes(user.role);
+  const isContractor = user.role === 'contractor';
+
+  const body = await S.mountShell({
+    active: '/tenders.html',
+    user,
+    title: 'المناقصات',
+    subtitle: isContractor
+      ? 'المناقصات المفتوحة التي يمكنك التقديم عليها.'
+      : 'المناقصات التي طرحتها.',
+    actions: canCreate ? '<button class="btn amber" id="new-tender">+ مناقصة جديدة</button>' : '',
+  });
+
+  body.innerHTML = `
+    <div class="filters">
+      <div class="field">
+        <label for="f-scope">العرض</label>
+        <select id="f-scope">
+          ${isContractor
+            ? '<option value="available">متاحة للتقديم</option><option value="mine">مناقصاتي</option>'
+            : '<option value="mine">مناقصاتي</option><option value="available">مناقصات الآخرين</option>'}
+          ${user.role === 'admin' ? '<option value="all">جميع المناقصات</option>' : ''}
+        </select>
+      </div>
+      <div class="field">
+        <label for="f-status">الحالة</label>
+        <select id="f-status">
+          <option value="">الكل</option>
+          <option value="draft">مسودة</option>
+          <option value="open">مفتوحة</option>
+          <option value="closed">مغلقة</option>
+          <option value="awarded">تم الترسية</option>
+          <option value="cancelled">ملغاة</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="f-q">بحث</label>
+        <input id="f-q" type="search" placeholder="عنوان المناقصة أو رمزها">
+      </div>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr>
+          <th>المناقصة</th><th>المشروع</th><th>النوع</th>
+          <th>آخر موعد</th><th>العروض</th><th>الحالة</th><th></th>
+        </tr></thead>
+        <tbody id="rows">${S.loadingRows(7, 5)}</tbody>
+      </table>
+    </div>
+    <div id="pager"></div>`;
+
+  let page = 1;
+  let debounce = null;
+
+  async function load() {
+    const rows = document.getElementById('rows');
+    rows.innerHTML = S.loadingRows(7, 4);
+
+    const query = {
+      page,
+      limit: 15,
+      scope: document.getElementById('f-scope').value,
+      status: document.getElementById('f-status').value,
+      q: document.getElementById('f-q').value.trim(),
+    };
+
+    try {
+      const res = await S.api.get('/api/tenders', query);
+      const items = res.data || [];
+
+      if (items.length === 0) {
+        rows.innerHTML = '<tr><td colspan="7">' + S.emptyState(
+          isContractor ? 'لا توجد مناقصات متاحة الآن.' : 'لا توجد مناقصات.',
+          { icon: '📋' }
+        ) + '</td></tr>';
+        document.getElementById('pager').innerHTML = '';
+        return;
+      }
+
+      rows.innerHTML = items.map((t) => {
+        const hours = t.submissionDeadline
+          ? Math.ceil((new Date(t.submissionDeadline) - Date.now()) / 3600000)
+          : null;
+        const urgent = hours !== null && hours > 0 && hours <= 48;
+
+        return `
+          <tr>
+            <td>
+              <a class="bold" href="/tender.html?id=${t._id}">${S.escapeHtml(t.titleAr)}</a>
+              <div class="tiny faint num">${S.escapeHtml(t.code || '')}</div>
+            </td>
+            <td class="small">${S.escapeHtml(t.project?.nameAr || '—')}</td>
+            <td class="small">${t.type === 'invited' ? 'بالدعوة' : 'مفتوحة'}</td>
+            <td class="small ${urgent ? 'bold' : ''}" style="${urgent ? 'color:var(--amber-600)' : ''}">
+              ${S.formatDate(t.submissionDeadline)}
+              ${urgent ? '<div class="tiny">متبقٍ <span class="num">' + hours + '</span> ساعة</div>' : ''}
+            </td>
+            <td class="num">${t.bidsCount || 0}</td>
+            <td>${S.badge('tenderStatus', t.status)}</td>
+            <td><a class="btn ghost sm" href="/tender.html?id=${t._id}">تفاصيل</a></td>
+          </tr>`;
+      }).join('');
+
+      document.getElementById('pager').innerHTML = S.renderPager(res.meta, (next) => {
+        page = next;
+        load();
+      });
+    } catch {
+      rows.innerHTML = '<tr><td colspan="7" class="center muted">تعذّر تحميل المناقصات.</td></tr>';
+    }
+  }
+
+  ['f-scope', 'f-status'].forEach((id) =>
+    document.getElementById(id).addEventListener('change', () => { page = 1; load(); })
+  );
+  document.getElementById('f-q').addEventListener('input', () => {
+    clearTimeout(debounce);
+    debounce = setTimeout(() => { page = 1; load(); }, 380);
+  });
+
+  // -------------------------------------------------------------- create --
+  document.getElementById('new-tender')?.addEventListener('click', async () => {
+    let projects = [];
+    try {
+      const res = await S.api.get('/api/projects', { limit: 100 }, { silent: true });
+      projects = (res.data || []).filter((p) => !p.isArchived);
+    } catch { /* handled below */ }
+
+    if (projects.length === 0) {
+      S.toast('تحتاج إلى مشروع واحد على الأقل قبل طرح مناقصة.', 'warn', 6000);
+      return;
+    }
+
+    // Default deadline: two weeks out.
+    const defaultDeadline = new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 16);
+
+    S.modal({
+      title: 'مناقصة جديدة',
+      bodyHtml: `
+        <form id="tender-form" novalidate>
+          <div class="field">
+            <label for="t-project">المشروع <span class="req">*</span></label>
+            <select id="t-project" name="project" required>
+              ${projects.map((p) => '<option value="' + p._id + '">' + S.escapeHtml(p.nameAr) + '</option>').join('')}
+            </select>
+            <div class="err"></div>
+          </div>
+          <div class="field">
+            <label for="t-title">عنوان المناقصة <span class="req">*</span></label>
+            <input id="t-title" name="titleAr" required maxlength="250" placeholder="مثال: أعمال الهيكل الخرساني">
+            <div class="err"></div>
+          </div>
+          <div class="field">
+            <label for="t-scope">نطاق العمل <span class="req">*</span></label>
+            <textarea id="t-scope" name="scopeOfWork" required minlength="20" maxlength="20000"
+              placeholder="وصف تفصيلي للأعمال المطلوبة، المواصفات، والكميات التقديرية..."></textarea>
+            <div class="help">20 حرفاً على الأقل. هذا ما سيبني المقاولون عروضهم عليه.</div>
+            <div class="err"></div>
+          </div>
+          <div class="field-row">
+            <div class="field">
+              <label for="t-type">نوع المناقصة</label>
+              <select id="t-type" name="type">
+                <option value="open">مفتوحة للجميع</option>
+                <option value="invited">بالدعوة فقط</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="t-deadline">آخر موعد للتقديم <span class="req">*</span></label>
+              <input id="t-deadline" name="submissionDeadline" type="datetime-local" required value="${defaultDeadline}">
+              <div class="err"></div>
+            </div>
+          </div>
+          <div class="field-row">
+            <div class="field">
+              <label for="t-duration">مدة التنفيذ المتوقعة (يوم)</label>
+              <input id="t-duration" name="expectedDurationDays" type="number" min="1" step="1">
+              <div class="err"></div>
+            </div>
+            <div class="field">
+              <label for="t-grade">أقل درجة تصنيف مطلوبة</label>
+              <select id="t-grade" name="minClassificationGrade">
+                <option value="">بدون شرط</option>
+                <option value="1">الدرجة الأولى</option>
+                <option value="2">الدرجة الثانية</option>
+                <option value="3">الدرجة الثالثة</option>
+                <option value="4">الدرجة الرابعة</option>
+                <option value="5">الدرجة الخامسة</option>
+              </select>
+            </div>
+          </div>
+          <div class="field">
+            <label class="checkbox"><input type="checkbox" id="t-budget-public" name="budgetPublic">
+              إظهار نطاق الميزانية للمقاولين</label>
+          </div>
+          <div class="field-row">
+            <div class="field">
+              <label for="t-bmin">الحد الأدنى للميزانية (ر.س)</label>
+              <input id="t-bmin" name="budgetMin" type="number" min="0" step="0.01">
+            </div>
+            <div class="field">
+              <label for="t-bmax">الحد الأعلى للميزانية (ر.س)</label>
+              <input id="t-bmax" name="budgetMax" type="number" min="0" step="0.01">
+              <div class="err"></div>
+            </div>
+          </div>
+          <div class="alert small">
+            ستُنشأ المناقصة كمسودة. راجعها ثم اضغط "نشر" لتصبح متاحة للمقاولين.
+          </div>
+          <button class="btn amber block" type="submit">إنشاء المسودة</button>
+        </form>`,
+      onOpen: (mb, close) => {
+        S.onSubmit(mb.querySelector('#tender-form'), async (data) => {
+          const payload = { ...data };
+
+          // Fold the flat budget inputs into the nested shape the API expects.
+          const range = {};
+          if (payload.budgetMin !== undefined) range.min = payload.budgetMin;
+          if (payload.budgetMax !== undefined) range.max = payload.budgetMax;
+          range.isPublic = !!payload.budgetPublic;
+          if (Object.keys(range).length > 1 || range.isPublic) payload.budgetRange = range;
+          delete payload.budgetMin;
+          delete payload.budgetMax;
+          delete payload.budgetPublic;
+
+          if (payload.type === 'invited') {
+            S.toast('مناقصة بالدعوة: أضف المقاولين المدعوين من صفحة المناقصة قبل النشر.', 'warn', 7000);
+          }
+
+          const res = await S.api.post('/api/tenders', payload);
+          S.toast(res.message, 'success');
+          close();
+          location.href = '/tender.html?id=' + res.data.tender._id;
+        });
+      },
+    });
+  });
+
+  load();
+})();
+</script>
+</body>
+</html>

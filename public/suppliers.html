@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>الموردون — منصة البناء الذكي</title>
+<link rel="stylesheet" href="/css/app.css">
+</head>
+<body>
+<div id="app"></div>
+
+<script src="/js/app.js"></script>
+<script>
+(async function () {
+  const S = window.SCP;
+  const session = await S.requireSession();
+  if (!session) return;
+
+  const body = await S.mountShell({
+    active: '/suppliers.html',
+    user: session.user,
+    title: 'الموردون',
+    subtitle: 'دليل الموردين وبيانات التواصل وشروط التوريد.',
+    actions: '<button class="btn amber" id="new-supplier">+ مورّد</button>',
+  });
+
+  let categories = [];
+  try {
+    const res = await S.api.get('/api/materials/meta/options', null, { silent: true });
+    categories = res.data.categories || [];
+  } catch { /* ignore */ }
+
+  body.innerHTML = `
+    <div class="filters">
+      <div class="field">
+        <label for="f-q">بحث</label>
+        <input id="f-q" type="search" placeholder="اسم المورّد">
+      </div>
+      <div class="field">
+        <label for="f-city">المدينة</label>
+        <input id="f-city" type="text" placeholder="الرياض">
+      </div>
+      <div class="field">
+        <label for="f-cat">التصنيف</label>
+        <select id="f-cat">
+          <option value="">الكل</option>
+          ${categories.map((c) =>
+            '<option value="' + c + '">' + S.escapeHtml(S.label('materialCategory', c)) + '</option>').join('')}
+        </select>
+      </div>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>المورّد</th><th>المدينة</th><th>التصنيفات</th>
+          <th>التواصل</th><th>مدة التوريد</th><th>التقييم</th></tr></thead>
+        <tbody id="rows">${S.loadingRows(6, 5)}</tbody>
+      </table>
+    </div>
+    <div id="pager"></div>`;
+
+  let page = 1;
+  let debounce = null;
+
+  async function load() {
+    const rows = document.getElementById('rows');
+    rows.innerHTML = S.loadingRows(6, 4);
+
+    try {
+      const res = await S.api.get('/api/suppliers', {
+        page,
+        limit: 25,
+        q: document.getElementById('f-q').value.trim(),
+        city: document.getElementById('f-city').value.trim(),
+        category: document.getElementById('f-cat').value,
+      });
+      const items = res.data || [];
+
+      rows.innerHTML = items.length === 0
+        ? '<tr><td colspan="6">' + S.emptyState('لا يوجد موردون مطابقون.', { icon: '🚚' }) + '</td></tr>'
+        : items.map((s) => `
+            <tr>
+              <td>
+                <div class="bold">${S.escapeHtml(s.nameAr)}</div>
+                ${s.isVerified ? '<span class="badge green">موثّق</span>' : ''}
+                ${!s.owner ? '<span class="badge navy">دليل المنصة</span>' : ''}
+              </td>
+              <td class="small">${S.escapeHtml(s.city || '—')}</td>
+              <td class="tiny faint">${(s.categories || []).map((c) =>
+                S.escapeHtml(S.label('materialCategory', c))).join('، ') || '—'}</td>
+              <td class="small">
+                ${s.contact?.phone ? '<div class="num" dir="ltr">' + S.escapeHtml(s.contact.phone) + '</div>' : ''}
+                ${s.contact?.personAr ? '<div class="tiny faint">' + S.escapeHtml(s.contact.personAr) + '</div>' : ''}
+                ${!s.contact?.phone && !s.contact?.personAr ? '—' : ''}
+              </td>
+              <td class="num small">${s.deliveryDays !== null && s.deliveryDays !== undefined
+                ? s.deliveryDays + ' يوم' : '—'}</td>
+              <td>
+                ${s.rating?.count > 0
+                  ? '<span class="bold num">' + s.rating.average + '</span> / 5'
+                    + '<div class="tiny faint num">' + s.rating.count + ' تقييم</div>'
+                  : '<span class="faint small">لا تقييمات</span>'}
+                <button class="btn ghost sm mt-1" data-rate="${s._id}">تقييم</button>
+              </td>
+            </tr>`).join('');
+
+      document.getElementById('pager').innerHTML = S.renderPager(res.meta, (next) => {
+        page = next;
+        load();
+      });
+
+      rows.querySelectorAll('[data-rate]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          S.modal({
+            title: 'تقييم المورّد',
+            bodyHtml: `
+              <form id="rate-form" novalidate>
+                <div class="field">
+                  <label for="st">التقييم (1 إلى 5) <span class="req">*</span></label>
+                  <select id="st" name="stars" required>
+                    <option value="5">5 — ممتاز</option>
+                    <option value="4">4 — جيد جداً</option>
+                    <option value="3">3 — جيد</option>
+                    <option value="2">2 — مقبول</option>
+                    <option value="1">1 — ضعيف</option>
+                  </select>
+                </div>
+                <button class="btn block" type="submit">إرسال التقييم</button>
+              </form>`,
+            onOpen: (mb, close) => {
+              S.onSubmit(mb.querySelector('#rate-form'), async (data) => {
+                const r = await S.api.post('/api/suppliers/' + btn.dataset.rate + '/rate', data);
+                S.toast(r.message, 'success');
+                close();
+                load();
+              });
+            },
+          });
+        });
+      });
+    } catch {
+      rows.innerHTML = '<tr><td colspan="6" class="center muted">تعذّر تحميل الموردين.</td></tr>';
+    }
+  }
+
+  ['f-q', 'f-city'].forEach((id) =>
+    document.getElementById(id).addEventListener('input', () => {
+      clearTimeout(debounce);
+      debounce = setTimeout(() => { page = 1; load(); }, 380);
+    })
+  );
+  document.getElementById('f-cat').addEventListener('change', () => { page = 1; load(); });
+
+  document.getElementById('new-supplier').addEventListener('click', () => {
+    S.modal({
+      title: 'إضافة مورّد',
+      bodyHtml: `
+        <form id="sup-form" novalidate>
+          <div class="field">
+            <label for="s-name">اسم المورّد <span class="req">*</span></label>
+            <input id="s-name" name="nameAr" required maxlength="200">
+            <div class="err"></div>
+          </div>
+          <div class="field-row">
+            <div class="field">
+              <label for="s-city">المدينة</label>
+              <input id="s-city" name="city" maxlength="60">
+            </div>
+            <div class="field">
+              <label for="s-cr">السجل التجاري</label>
+              <input id="s-cr" name="crNumber" maxlength="20" dir="ltr" placeholder="1010123456">
+              <div class="err"></div>
+            </div>
+          </div>
+          <div class="field-row">
+            <div class="field">
+              <label for="s-person">مسؤول التواصل</label>
+              <input id="s-person" name="contactPerson" maxlength="100">
+            </div>
+            <div class="field">
+              <label for="s-phone">رقم الجوال</label>
+              <input id="s-phone" name="contactPhone" type="tel" dir="ltr" placeholder="05XXXXXXXX">
+              <div class="err"></div>
+            </div>
+          </div>
+          <div class="field">
+            <label for="s-email">البريد الإلكتروني</label>
+            <input id="s-email" name="contactEmail" type="email" dir="ltr">
+            <div class="err"></div>
+          </div>
+          <div class="field-row">
+            <div class="field">
+              <label for="s-days">مدة التوريد (يوم)</label>
+              <input id="s-days" name="deliveryDays" type="number" min="0" step="1">
+              <div class="err"></div>
+            </div>
+            <div class="field">
+              <label for="s-min">الحد الأدنى للطلب (ر.س)</label>
+              <input id="s-min" name="minimumOrderSAR" type="number" min="0" step="0.01">
+              <div class="err"></div>
+            </div>
+          </div>
+          <div class="field">
+            <label for="s-terms">شروط الدفع</label>
+            <textarea id="s-terms" name="paymentTermsAr" maxlength="500"></textarea>
+          </div>
+          <button class="btn amber block" type="submit">إضافة المورّد</button>
+        </form>`,
+      onOpen: (mb, close) => {
+        S.onSubmit(mb.querySelector('#sup-form'), async (data) => {
+          // The API nests contact details under one object.
+          const payload = { ...data };
+          const contact = {};
+          if (payload.contactPerson) contact.personAr = payload.contactPerson;
+          if (payload.contactPhone) contact.phone = payload.contactPhone;
+          if (payload.contactEmail) contact.email = payload.contactEmail;
+          if (Object.keys(contact).length > 0) payload.contact = contact;
+          delete payload.contactPerson;
+          delete payload.contactPhone;
+          delete payload.contactEmail;
+
+          const res = await S.api.post('/api/suppliers', payload);
+          S.toast(res.message, 'success');
+          close();
+          page = 1;
+          load();
+        });
+      },
+    });
+  });
+
+  load();
+})();
+</script>
+</body>
+</html>

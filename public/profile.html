@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>الملف الشخصي — منصة البناء الذكي</title>
+<link rel="stylesheet" href="/css/app.css">
+</head>
+<body>
+<div id="app"></div>
+
+<script src="/js/app.js"></script>
+<script>
+(async function () {
+  const S = window.SCP;
+  const session = await S.requireSession();
+  if (!session) return;
+
+  const user = session.user;
+
+  const body = await S.mountShell({
+    active: '/profile.html',
+    user,
+    title: 'الملف الشخصي',
+    subtitle: 'بياناتك الأساسية وكلمة المرور.',
+  });
+
+  body.innerHTML = `
+    <div class="grid cols-2">
+      <div class="card">
+        <div class="card-head"><h3>البيانات الأساسية</h3></div>
+        <form id="profile-form" novalidate>
+          <div class="field">
+            <label for="p-name">الاسم الكامل</label>
+            <input id="p-name" name="name" value="${S.escapeHtml(user.name || '')}" maxlength="100">
+            <div class="err"></div>
+          </div>
+          <div class="field">
+            <label for="p-email">البريد الإلكتروني</label>
+            <input id="p-email" value="${S.escapeHtml(user.email || '')}" dir="ltr" disabled>
+            <div class="help">لا يمكن تغيير البريد الإلكتروني. تواصل مع الدعم إذا احتجت ذلك.</div>
+          </div>
+          <div class="field-row">
+            <div class="field">
+              <label for="p-phone">رقم الجوال</label>
+              <input id="p-phone" name="phone" type="tel" dir="ltr"
+                value="${S.escapeHtml(user.phone || '')}" placeholder="05XXXXXXXX">
+              <div class="err"></div>
+            </div>
+            <div class="field">
+              <label for="p-city">المدينة</label>
+              <input id="p-city" name="city" value="${S.escapeHtml(user.city || '')}" maxlength="60">
+              <div class="err"></div>
+            </div>
+          </div>
+          <div class="field">
+            <label for="p-company">اسم الشركة</label>
+            <input id="p-company" name="companyName" value="${S.escapeHtml(user.companyName || '')}" maxlength="200">
+            <div class="err"></div>
+          </div>
+          <button class="btn block" type="submit">حفظ التغييرات</button>
+        </form>
+      </div>
+
+      <div>
+        <div class="card">
+          <div class="card-head"><h3>معلومات الحساب</h3></div>
+          <div class="table-wrap" style="border:0">
+            <table>
+              <tr><th style="width:45%">نوع الحساب</th>
+                <td>${S.escapeHtml(S.label('role', user.role))}</td></tr>
+              <tr><th>حالة البريد</th>
+                <td>${user.isVerified
+                  ? '<span class="badge green">مؤكد</span>'
+                  : '<span class="badge amber">غير مؤكد</span>'}</td></tr>
+              <tr><th>تاريخ التسجيل</th><td>${S.formatDate(user.createdAt)}</td></tr>
+              <tr><th>مُعرّف الحساب</th>
+                <td><code class="tiny" dir="ltr">${S.escapeHtml(user.id || '')}</code>
+                  <div class="tiny faint">استخدمه عند إضافتك لفريق مشروع.</div></td></tr>
+            </table>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head"><h3>تغيير كلمة المرور</h3></div>
+          <form id="pass-form" novalidate>
+            <div class="field">
+              <label for="cur">كلمة المرور الحالية <span class="req">*</span></label>
+              <input id="cur" name="currentPassword" type="password" autocomplete="current-password" required>
+              <div class="err"></div>
+            </div>
+            <div class="field">
+              <label for="new">كلمة المرور الجديدة <span class="req">*</span></label>
+              <input id="new" name="newPassword" type="password" autocomplete="new-password" required>
+              <div class="help">8 أحرف على الأقل، وتحتوي على حرف ورقم.</div>
+              <div class="err"></div>
+            </div>
+            <div class="alert small">
+              بعد تغيير كلمة المرور سيتم إنهاء جلستك وستحتاج لتسجيل الدخول مرة أخرى.
+            </div>
+            <button class="btn block" type="submit">تغيير كلمة المرور</button>
+          </form>
+        </div>
+      </div>
+    </div>`;
+
+  S.onSubmit(document.getElementById('profile-form'), async (data) => {
+    const res = await S.api.patch('/api/auth/profile', data);
+    S.toast(res.message, 'success');
+    S.store.user = res.data.user;
+    setTimeout(() => location.reload(), 900);
+  });
+
+  S.onSubmit(document.getElementById('pass-form'), async (data) => {
+    const res = await S.api.post('/api/auth/change-password', data);
+    S.toast(res.message, 'success', 4000);
+    S.store.clear();
+    setTimeout(() => { location.href = '/login.html'; }, 1800);
+  });
+})();
+</script>
+</body>
+</html>

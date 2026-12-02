@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>الإشعارات — منصة البناء الذكي</title>
+<link rel="stylesheet" href="/css/app.css">
+</head>
+<body>
+<div id="app"></div>
+
+<script src="/js/app.js"></script>
+<script>
+(async function () {
+  const S = window.SCP;
+  const session = await S.requireSession();
+  if (!session) return;
+
+  const body = await S.mountShell({
+    active: '',
+    user: session.user,
+    title: 'الإشعارات',
+    subtitle: 'كل ما يحتاج انتباهك في مشاريعك واشتراكك.',
+    actions: '<button class="btn ghost" id="read-all">تحديد الكل كمقروء</button>',
+  });
+
+  body.innerHTML = '<div class="card"><div class="skeleton" style="height:100px"></div></div>';
+
+  let page = 1;
+
+  async function load() {
+    try {
+      const res = await S.api.get('/api/notifications', { page, limit: 25 });
+      const items = res.data || [];
+
+      body.innerHTML = `
+        <div class="card">
+          ${items.length === 0
+            ? S.emptyState('لا توجد إشعارات.', { icon: '🔔' })
+            : items.map((n) => `
+                <div class="flex between" style="padding:13px 0;border-bottom:1px solid var(--line);
+                  ${n.isRead ? '' : 'background:var(--navy-100);margin:0 -20px;padding-right:20px;padding-left:20px'}">
+                  <div style="min-width:0;flex:1">
+                    <div class="flex" style="gap:8px">
+                      ${n.isRead ? '' : '<span class="badge amber">جديد</span>'}
+                      <span class="bold">${S.escapeHtml(n.titleAr)}</span>
+                    </div>
+                    ${n.bodyAr ? '<p class="small muted mb-0">' + S.escapeHtml(n.bodyAr) + '</p>' : ''}
+                    <div class="tiny faint">${S.relativeTime(n.createdAt)}</div>
+                  </div>
+                  <div class="btn-row">
+                    ${n.link ? '<a class="btn ghost sm" href="' + S.escapeHtml(n.link) + '">فتح</a>' : ''}
+                    ${n.isRead ? '' : '<button class="btn ghost sm" data-read="' + n._id + '">تم</button>'}
+                  </div>
+                </div>`).join('')}
+          <div id="pager"></div>
+        </div>`;
+
+      document.getElementById('pager').innerHTML = S.renderPager(res.meta, (next) => {
+        page = next;
+        load();
+      });
+
+      body.querySelectorAll('[data-read]').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          try {
+            await S.api.post('/api/notifications/' + btn.dataset.read + '/read', {});
+            load();
+          } catch { /* toast shown */ }
+        });
+      });
+    } catch {
+      body.innerHTML = '<div class="alert error">تعذّر تحميل الإشعارات.</div>';
+    }
+  }
+
+  document.getElementById('read-all').addEventListener('click', async () => {
+    try {
+      const res = await S.api.post('/api/notifications/read-all', {});
+      S.toast(res.message, 'success');
+      load();
+    } catch { /* toast shown */ }
+  });
+
+  load();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,319 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>المواد والأسعار — منصة البناء الذكي</title>
+<link rel="stylesheet" href="/css/app.css">
+</head>
+<body>
+<div id="app"></div>
+
+<script src="/js/app.js"></script>
+<script>
+(async function () {
+  const S = window.SCP;
+  const session = await S.requireSession();
+  if (!session) return;
+
+  const body = await S.mountShell({
+    active: '/materials.html',
+    user: session.user,
+    title: 'المواد والأسعار',
+    subtitle: 'كتالوج المواد، تتبّع الأسعار، وحاسبات التكاليف.',
+    actions: '<button class="btn ghost" id="calc-btn">حاسبة التكاليف</button>'
+      + '<button class="btn amber" id="new-material">+ مادة</button>',
+  });
+
+  let options = { categories: [], units: [] };
+  try {
+    const res = await S.api.get('/api/materials/meta/options', null, { silent: true });
+    options = res.data;
+  } catch { /* dropdowns stay empty */ }
+
+  body.innerHTML = `
+    <div class="filters">
+      <div class="field">
+        <label for="f-q">بحث</label>
+        <input id="f-q" type="search" placeholder="اسم المادة أو الماركة">
+      </div>
+      <div class="field">
+        <label for="f-cat">التصنيف</label>
+        <select id="f-cat">
+          <option value="">الكل</option>
+          ${options.categories.map((c) =>
+            '<option value="' + c + '">' + S.escapeHtml(S.label('materialCategory', c)) + '</option>').join('')}
+        </select>
+      </div>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>المادة</th><th>التصنيف</th><th>الوحدة</th>
+          <th>السعر الحالي</th><th>آخر تحديث</th><th></th></tr></thead>
+        <tbody id="rows">${S.loadingRows(6, 5)}</tbody>
+      </table>
+    </div>
+    <div id="pager"></div>`;
+
+  let page = 1;
+  let debounce = null;
+
+  async function load() {
+    const rows = document.getElementById('rows');
+    rows.innerHTML = S.loadingRows(6, 4);
+
+    try {
+      const res = await S.api.get('/api/materials', {
+        page,
+        limit: 25,
+        q: document.getElementById('f-q').value.trim(),
+        category: document.getElementById('f-cat').value,
+      });
+      const items = res.data || [];
+
+      rows.innerHTML = items.length === 0
+        ? '<tr><td colspan="6">' + S.emptyState('لا توجد مواد مطابقة.', { icon: '🧱' }) + '</td></tr>'
+        : items.map((m) => `
+            <tr>
+              <td>
+                <div class="bold">${S.escapeHtml(m.nameAr)}</div>
+                ${m.brandAr ? '<div class="tiny faint">' + S.escapeHtml(m.brandAr) + '</div>' : ''}
+                ${!m.owner ? '<span class="badge navy">كتالوج المنصة</span>' : ''}
+              </td>
+              <td class="small">${S.escapeHtml(S.label('materialCategory', m.category))}</td>
+              <td class="small">${S.escapeHtml(S.label('unit', m.unit))}</td>
+              <td class="money bold">${m.currentPriceSAR ? S.formatSAR(m.currentPriceSAR) : '—'}</td>
+              <td class="small faint">${m.priceUpdatedAt ? S.relativeTime(m.priceUpdatedAt) : '—'}</td>
+              <td><button class="btn ghost sm" data-history="${m._id}">سجل الأسعار</button></td>
+            </tr>`).join('');
+
+      document.getElementById('pager').innerHTML = S.renderPager(res.meta, (next) => {
+        page = next;
+        load();
+      });
+
+      rows.querySelectorAll('[data-history]').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          try {
+            const r = await S.api.get('/api/materials/' + btn.dataset.history + '/price-history');
+            const d = r.data;
+            S.modal({
+              title: 'سجل أسعار ' + d.nameAr,
+              bodyHtml: d.history.length === 0
+                ? '<p class="muted">لا يوجد سجل أسعار.</p>'
+                : `<p class="small muted">السعر الحالي:
+                     <span class="money bold">${S.formatSAR(d.currentPriceSAR)}</span>
+                     ${d.trendPercent !== null && d.trendPercent !== undefined
+                       ? ' — التغير الأخير: <span class="num bold" style="color:'
+                         + (d.trendPercent > 0 ? 'var(--red-600)' : 'var(--green-600)') + '">'
+                         + (d.trendPercent > 0 ? '+' : '') + d.trendPercent + '%</span>'
+                       : ''}</p>
+                   <div class="table-wrap"><table>
+                     <thead><tr><th>التاريخ</th><th>السعر</th><th>المصدر</th></tr></thead>
+                     <tbody>${d.history.slice().reverse().map((h) => `
+                       <tr><td class="small">${S.formatDate(h.recordedAt)}</td>
+                         <td class="money">${S.formatSAR(h.priceSAR)}</td>
+                         <td class="small faint">${S.escapeHtml(h.sourceAr || '—')}</td></tr>`).join('')}
+                     </tbody>
+                   </table></div>`,
+            });
+          } catch { /* toast shown */ }
+        });
+      });
+    } catch {
+      rows.innerHTML = '<tr><td colspan="6" class="center muted">تعذّر تحميل المواد.</td></tr>';
+    }
+  }
+
+  document.getElementById('f-cat').addEventListener('change', () => { page = 1; load(); });
+  document.getElementById('f-q').addEventListener('input', () => {
+    clearTimeout(debounce);
+    debounce = setTimeout(() => { page = 1; load(); }, 380);
+  });
+
+  // ------------------------------------------------------------- create --
+  document.getElementById('new-material').addEventListener('click', () => {
+    S.modal({
+      title: 'إضافة مادة',
+      bodyHtml: `
+        <form id="mat-form" novalidate>
+          <div class="field">
+            <label for="m-name">اسم المادة <span class="req">*</span></label>
+            <input id="m-name" name="nameAr" required maxlength="200">
+            <div class="err"></div>
+          </div>
+          <div class="field-row">
+            <div class="field">
+              <label for="m-cat">التصنيف <span class="req">*</span></label>
+              <select id="m-cat" name="category" required>
+                ${options.categories.map((c) =>
+                  '<option value="' + c + '">' + S.escapeHtml(S.label('materialCategory', c)) + '</option>').join('')}
+              </select>
+            </div>
+            <div class="field">
+              <label for="m-unit">وحدة القياس <span class="req">*</span></label>
+              <select id="m-unit" name="unit" required>
+                ${options.units.map((u) =>
+                  '<option value="' + u + '">' + S.escapeHtml(S.label('unit', u)) + '</option>').join('')}
+              </select>
+            </div>
+          </div>
+          <div class="field-row">
+            <div class="field">
+              <label for="m-price">السعر الحالي (ر.س)</label>
+              <input id="m-price" name="currentPriceSAR" type="number" min="0" step="0.01">
+              <div class="err"></div>
+            </div>
+            <div class="field">
+              <label for="m-brand">الماركة</label>
+              <input id="m-brand" name="brandAr" maxlength="100">
+            </div>
+          </div>
+          <div class="field">
+            <label for="m-spec">المواصفات</label>
+            <textarea id="m-spec" name="specificationAr" maxlength="1000"></textarea>
+          </div>
+          <button class="btn amber block" type="submit">إضافة</button>
+        </form>`,
+      onOpen: (mb, close) => {
+        S.onSubmit(mb.querySelector('#mat-form'), async (data) => {
+          const res = await S.api.post('/api/materials', data);
+          S.toast(res.message, 'success');
+          close();
+          page = 1;
+          load();
+        });
+      },
+    });
+  });
+
+  // ---------------------------------------------------------- calculator --
+  document.getElementById('calc-btn').addEventListener('click', () => {
+    S.modal({
+      title: 'حاسبة التكاليف',
+      bodyHtml: `
+        <div class="tabs" id="calc-tabs">
+          <button type="button" data-c="area" class="active">تقدير بالمساحة</button>
+          <button type="button" data-c="cert">مستخلص</button>
+        </div>
+        <div id="calc-body"></div>`,
+      onOpen: (mb) => {
+        const host = mb.querySelector('#calc-body');
+
+        function renderArea() {
+          host.innerHTML = `
+            <form id="area-form" novalidate>
+              <div class="field-row">
+                <div class="field">
+                  <label for="a-area">المساحة (م²) <span class="req">*</span></label>
+                  <input id="a-area" name="areaM2" type="number" min="1" step="0.01" required>
+                </div>
+                <div class="field">
+                  <label for="a-floors">عدد الأدوار</label>
+                  <input id="a-floors" name="floors" type="number" min="1" step="1" value="1">
+                </div>
+              </div>
+              <div class="field-row">
+                <div class="field">
+                  <label for="a-rate">تكلفة المتر (ر.س) <span class="req">*</span></label>
+                  <input id="a-rate" name="costPerM2" type="number" min="1" step="0.01" required>
+                </div>
+                <div class="field">
+                  <label for="a-cont">نسبة الطوارئ (%)</label>
+                  <input id="a-cont" name="contingencyPercent" type="number" min="0" max="100" step="1" value="10">
+                </div>
+              </div>
+              <button class="btn block" type="submit">احسب</button>
+            </form>
+            <div id="area-result" class="mt-2"></div>`;
+
+          S.onSubmit(host.querySelector('#area-form'), async (data) => {
+            const res = await S.api.post('/api/materials/estimate/area', data);
+            const d = res.data;
+            host.querySelector('#area-result').innerHTML = `
+              <div class="table-wrap"><table>
+                <tr><th>المساحة المبنية</th><td class="num">${S.formatNumber(d.builtUpArea)} م²</td></tr>
+                <tr><th>التكلفة الأساسية</th><td class="money">${S.formatSAR(d.baseCost)}</td></tr>
+                <tr><th>الطوارئ (${d.contingencyPercent}%)</th><td class="money">${S.formatSAR(d.contingency)}</td></tr>
+                <tr><th>الإجمالي قبل الضريبة</th><td class="money bold">${S.formatSAR(d.total)}</td></tr>
+                <tr><th>الضريبة (15%)</th><td class="money">${S.formatSAR(d.withVat.vat)}</td></tr>
+                <tr><th>الإجمالي شامل الضريبة</th><td class="money bold">${S.formatSAR(d.withVat.gross)}</td></tr>
+              </table></div>
+              <p class="tiny muted mt-1 mb-0">${S.escapeHtml(res.message || '')}</p>`;
+          });
+        }
+
+        function renderCert() {
+          host.innerHTML = `
+            <form id="cert-form" novalidate>
+              <div class="field-row">
+                <div class="field">
+                  <label for="c-value">قيمة العقد (ر.س) <span class="req">*</span></label>
+                  <input id="c-value" name="contractValue" type="number" min="1" step="0.01" required>
+                </div>
+                <div class="field">
+                  <label for="c-prog">نسبة الإنجاز (%) <span class="req">*</span></label>
+                  <input id="c-prog" name="progressPercent" type="number" min="0" max="100" step="0.1" required>
+                </div>
+              </div>
+              <div class="field-row">
+                <div class="field">
+                  <label for="c-prev">المستخلصات السابقة (ر.س)</label>
+                  <input id="c-prev" name="previousPayments" type="number" min="0" step="0.01" value="0">
+                </div>
+                <div class="field">
+                  <label for="c-ret">نسبة المحتجزات (%)</label>
+                  <input id="c-ret" name="retentionPercent" type="number" min="0" max="100" step="0.5" value="5">
+                </div>
+              </div>
+              <div class="field-row">
+                <div class="field">
+                  <label for="c-adv">الدفعة المقدمة (ر.س)</label>
+                  <input id="c-adv" name="advancePayment" type="number" min="0" step="0.01" value="0">
+                </div>
+                <div class="field">
+                  <label for="c-rec">نسبة استرداد الدفعة (%)</label>
+                  <input id="c-rec" name="advanceRecoveryPercent" type="number" min="0" max="100" step="1" value="0">
+                </div>
+              </div>
+              <button class="btn block" type="submit">احسب المستخلص</button>
+            </form>
+            <div id="cert-result" class="mt-2"></div>`;
+
+          S.onSubmit(host.querySelector('#cert-form'), async (data) => {
+            const res = await S.api.post('/api/materials/estimate/payment-certificate', data);
+            const d = res.data;
+            host.querySelector('#cert-result').innerHTML = `
+              ${res.message ? '<div class="alert warn">' + S.escapeHtml(res.message) + '</div>' : ''}
+              <div class="table-wrap"><table>
+                <tr><th>قيمة الأعمال المنفذة</th><td class="money">${S.formatSAR(d.workExecuted)}</td></tr>
+                <tr><th>المحتجزات (${d.retentionPercent}%)</th><td class="money">−${S.formatSAR(d.retentionAmount)}</td></tr>
+                <tr><th>استرداد الدفعة المقدمة</th><td class="money">−${S.formatSAR(d.advanceRecovery)}</td></tr>
+                <tr><th>الصافي التراكمي</th><td class="money">${S.formatSAR(d.cumulativeNet)}</td></tr>
+                <tr><th>المستخلصات السابقة</th><td class="money">−${S.formatSAR(d.previousPayments)}</td></tr>
+                <tr><th>صافي هذا المستخلص</th><td class="money bold">${S.formatSAR(d.currentNet)}</td></tr>
+                <tr><th>الضريبة (15%)</th><td class="money">${S.formatSAR(d.vatAmount)}</td></tr>
+                <tr style="background:var(--surface-2)"><th>المستحق للصرف</th>
+                  <td class="money bold">${d.amountDueFormatted}</td></tr>
+              </table></div>`;
+          });
+        }
+
+        mb.querySelector('#calc-tabs').addEventListener('click', (e) => {
+          const btn = e.target.closest('[data-c]');
+          if (!btn) return;
+          mb.querySelectorAll('#calc-tabs button').forEach((b) => b.classList.remove('active'));
+          btn.classList.add('active');
+          if (btn.dataset.c === 'area') renderArea(); else renderCert();
+        });
+
+        renderArea();
+      },
+    });
+  });
+
+  load();
+})();
+</script>
+</body>
+</html>

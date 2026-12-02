@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>لوحة التحكم — منصة البناء الذكي</title>
+<link rel="stylesheet" href="/css/app.css">
+</head>
+<body>
+<div id="app"></div>
+
+<script src="/js/app.js"></script>
+<script>
+(async function () {
+  const S = window.SCP;
+  const session = await S.requireSession();
+  if (!session) return;
+
+  const user = session.user;
+  const isContractor = user.role === 'contractor';
+
+  const body = await S.mountShell({
+    active: '/dashboard.html',
+    user,
+    title: 'لوحة التحكم',
+    subtitle: 'مرحباً ' + user.name + ' — نظرة سريعة على نشاطك.',
+    actions: user.role === 'client'
+      ? '<a class="btn amber" href="/projects.html?new=1">+ مشروع جديد</a>'
+      : '',
+  });
+
+  body.innerHTML = `
+    <div class="grid cols-4" id="tiles">
+      ${['', '', '', ''].map(() => '<div class="stat"><div class="skeleton" style="height:52px"></div></div>').join('')}
+    </div>
+    <div class="grid cols-2 mt-2">
+      <div class="card">
+        <div class="card-head"><h3>المشاريع النشطة</h3>
+          <a class="small" href="/projects.html">عرض الكل</a></div>
+        <div id="projects-box"><div class="skeleton" style="height:90px"></div></div>
+      </div>
+      <div class="card">
+        <div class="card-head">
+          <h3>${isContractor ? 'مناقصات متاحة لك' : 'مناقصاتي'}</h3>
+          <a class="small" href="/tenders.html">عرض الكل</a>
+        </div>
+        <div id="tenders-box"><div class="skeleton" style="height:90px"></div></div>
+      </div>
+    </div>
+    <div class="card mt-2">
+      <div class="card-head"><h3>استهلاك خطتك</h3>
+        <a class="small" href="/subscription.html">إدارة الاشتراك</a></div>
+      <div id="usage-box"></div>
+    </div>`;
+
+  // ------------------------------------------------------------- tiles --
+  const sub = session.subscription;
+  const usage = session.usage || [];
+  const projectsUsage = usage.find((u) => u.key === 'projects');
+
+  document.getElementById('tiles').innerHTML = [
+    {
+      label: 'المشاريع', value: projectsUsage ? projectsUsage.current : 0,
+      hint: projectsUsage && !projectsUsage.isUnlimited
+        ? 'من أصل ' + projectsUsage.limit : 'غير محدود',
+      cls: 'accent',
+    },
+    {
+      label: isContractor ? 'عروضي هذا الشهر' : 'المناقصات',
+      value: isContractor
+        ? (usage.find((u) => u.key === 'bidsPerMonth')?.current || 0)
+        : (usage.find((u) => u.key === 'tenders')?.current || 0),
+      hint: '', cls: '',
+    },
+    {
+      label: 'حالة الاشتراك',
+      value: sub ? S.label('subscriptionStatus', sub.status) : 'لا يوجد',
+      hint: sub && sub.daysRemaining !== null && sub.daysRemaining !== undefined
+        ? 'متبقٍ ' + sub.daysRemaining + ' يوم' : '',
+      cls: sub && sub.allowed ? 'good' : 'bad',
+    },
+    {
+      label: 'الخطة الحالية',
+      value: sub && sub.planNameAr ? sub.planNameAr : '—',
+      hint: '', cls: '',
+    },
+  ].map((tile) => `
+    <div class="stat ${tile.cls}">
+      <div class="label">${S.escapeHtml(tile.label)}</div>
+      <div class="value">${S.escapeHtml(String(tile.value))}</div>
+      ${tile.hint ? '<div class="hint">' + S.escapeHtml(tile.hint) + '</div>' : ''}
+    </div>`).join('');
+
+  // ------------------------------------------------------------- usage --
+  const usageBox = document.getElementById('usage-box');
+  if (usage.length === 0) {
+    usageBox.innerHTML = '<p class="muted mb-0">لا توجد بيانات استهلاك.</p>';
+  } else {
+    usageBox.innerHTML = '<div class="grid cols-3">' + usage.map((item) => `
+      <div>
+        <div class="flex between small">
+          <span class="bold">${S.escapeHtml(item.labelAr)}</span>
+          <span class="num ${item.exceeded ? 'bold' : 'muted'}">
+            ${item.current}${item.isUnlimited ? ' / ∞' : ' / ' + item.limit}
+          </span>
+        </div>
+        <div class="bar ${item.exceeded ? 'bad' : ''}" style="margin-top:6px">
+          <span style="width:${item.isUnlimited ? 2 : item.percentUsed}%"></span>
+        </div>
+      </div>`).join('') + '</div>';
+  }
+
+  // ---------------------------------------------------------- projects --
+  try {
+    const res = await S.api.get('/api/projects', { limit: 5, sort: '-createdAt' }, { silent: true });
+    const items = res.data || [];
+    const box = document.getElementById('projects-box');
+
+    box.innerHTML = items.length === 0
+      ? S.emptyState('لا توجد مشاريع بعد.', {
+          icon: '🏗',
+          actionHtml: user.role === 'client'
+            ? '<a class="btn amber sm mt-1" href="/projects.html?new=1">إنشاء أول مشروع</a>' : '',
+        })
+      : items.map((p) => `
+          <a href="/project.html?id=${p._id}" class="flex between" style="padding:10px 0;border-bottom:1px solid var(--line);color:inherit;text-decoration:none">
+            <div style="min-width:0">
+              <div class="bold" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${S.escapeHtml(p.nameAr)}</div>
+              <div class="tiny faint num">${S.escapeHtml(p.code || '')}</div>
+            </div>
+            <div class="flex">
+              ${S.badge('projectStatus', p.status)}
+              ${S.progressBar(p.progressPercent)}
+            </div>
+          </a>`).join('');
+  } catch (err) {
+    document.getElementById('projects-box').innerHTML =
+      '<p class="muted mb-0">تعذّر تحميل المشاريع.</p>';
+  }
+
+  // ----------------------------------------------------------- tenders --
+  try {
+    const res = await S.api.get('/api/tenders', {
+      limit: 5,
+      scope: isContractor ? 'available' : 'mine',
+    }, { silent: true });
+
+    const items = res.data || [];
+    const box = document.getElementById('tenders-box');
+
+    box.innerHTML = items.length === 0
+      ? S.emptyState(isContractor ? 'لا توجد مناقصات متاحة حالياً.' : 'لم تطرح مناقصات بعد.', { icon: '📋' })
+      : items.map((t) => `
+          <a href="/tender.html?id=${t._id}" class="flex between" style="padding:10px 0;border-bottom:1px solid var(--line);color:inherit;text-decoration:none">
+            <div style="min-width:0">
+              <div class="bold" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${S.escapeHtml(t.titleAr)}</div>
+              <div class="tiny faint">آخر موعد: ${S.formatDate(t.submissionDeadline)}</div>
+            </div>
+            <div class="flex">
+              ${S.badge('tenderStatus', t.status)}
+              <span class="tiny faint num">${t.bidsCount || 0} عرض</span>
+            </div>
+          </a>`).join('');
+  } catch (err) {
+    document.getElementById('tenders-box').innerHTML =
+      '<p class="muted mb-0">تعذّر تحميل المناقصات.</p>';
+  }
+})();
+</script>
+</body>
+</html>

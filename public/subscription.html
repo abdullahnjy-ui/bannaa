@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>الاشتراك — منصة البناء الذكي</title>
+<link rel="stylesheet" href="/css/app.css">
+</head>
+<body>
+<div id="app"></div>
+
+<script src="/js/app.js"></script>
+<script>
+(async function () {
+  const S = window.SCP;
+  const session = await S.requireSession();
+  if (!session) return;
+
+  const user = session.user;
+
+  const body = await S.mountShell({
+    active: '/subscription.html',
+    user,
+    title: 'الاشتراك والخطط',
+    subtitle: 'حالة اشتراكك الحالي واستهلاكك، والخطط المتاحة للترقية.',
+  });
+
+  body.innerHTML = '<div class="card"><div class="skeleton" style="height:120px"></div></div>';
+
+  async function load() {
+    let me, plans;
+    try {
+      const [meRes, plansRes] = await Promise.all([
+        S.api.get('/api/subscriptions/me'),
+        S.api.get('/api/subscriptions/plans'),
+      ]);
+      me = meRes.data;
+      plans = plansRes.data || [];
+    } catch (err) {
+      body.innerHTML = '<div class="alert error">تعذّر تحميل بيانات الاشتراك.</div>';
+      return;
+    }
+
+    const sub = me.subscription;
+    const access = me.access || {};
+    const usage = me.usage || [];
+
+    const stateTone = access.state === 'active' ? 'success'
+      : access.state === 'grace' ? 'warn'
+      : access.allowed ? '' : 'error';
+
+    body.innerHTML = `
+      ${sub ? `
+        <div class="card">
+          <div class="card-head">
+            <h3>اشتراكك الحالي</h3>
+            ${S.badge('subscriptionStatus', sub.status)}
+          </div>
+          ${access.message ? '<div class="alert ' + stateTone + '">' + S.escapeHtml(access.message) + '</div>' : ''}
+          <div class="grid cols-4">
+            <div class="stat"><div class="label">الخطة</div>
+              <div class="value" style="font-size:18px">${S.escapeHtml(sub.plan?.nameAr || '—')}</div></div>
+            <div class="stat"><div class="label">تاريخ البداية</div>
+              <div class="value" style="font-size:15px">${S.formatDate(sub.startsAt)}</div></div>
+            <div class="stat"><div class="label">تاريخ الانتهاء</div>
+              <div class="value" style="font-size:15px">${sub.endsAt ? S.formatDate(sub.endsAt) : 'غير محدد'}</div></div>
+            <div class="stat ${me.expiringSoon ? 'bad' : 'good'}">
+              <div class="label">المدة المتبقية</div>
+              <div class="value num">${access.daysRemaining !== null && access.daysRemaining !== undefined
+                ? access.daysRemaining + ' يوم' : '—'}</div>
+              ${me.expiringSoon ? '<div class="hint">ينتهي قريباً — يُنصح بالتجديد</div>' : ''}
+            </div>
+          </div>
+          ${sub.status === 'pending' ? `
+            <div class="alert warn mt-2 mb-0">
+              طلبك قيد المراجعة. طريقة الدفع المختارة:
+              <strong>${S.escapeHtml({ bank_transfer: 'تحويل بنكي', cash: 'نقداً', cheque: 'شيك', free: 'مجاني', other: 'أخرى' }[sub.paymentMethod] || sub.paymentMethod)}</strong>
+              ${sub.paymentReference ? ' — المرجع: <span class="num">' + S.escapeHtml(sub.paymentReference) + '</span>' : ''}
+            </div>` : ''}
+          ${sub.rejectionReason ? '<div class="alert error mt-2 mb-0"><strong>سبب الرفض:</strong> '
+            + S.escapeHtml(sub.rejectionReason) + '</div>' : ''}
+          ${['pending', 'active'].includes(sub.status)
+            ? '<div class="btn-row mt-2"><button class="btn ghost sm" id="cancel-sub" type="button">'
+              + (sub.status === 'pending' ? 'إلغاء الطلب' : 'إلغاء الاشتراك') + '</button></div>'
+            : ''}
+        </div>`
+        : '<div class="alert warn">لا يوجد اشتراك مرتبط بحسابك. اختر خطة للبدء.</div>'}
+
+      <div class="card">
+        <div class="card-head"><h3>استهلاكك الحالي</h3></div>
+        ${usage.length === 0 ? '<p class="muted mb-0">لا توجد بيانات.</p>' : `
+          <div class="grid cols-3">
+            ${usage.map((item) => `
+              <div>
+                <div class="flex between small">
+                  <span class="bold">${S.escapeHtml(item.labelAr)}</span>
+                  <span class="num ${item.exceeded ? 'bold' : 'muted'}" style="${item.exceeded ? 'color:var(--red-600)' : ''}">
+                    ${item.current}${item.isUnlimited ? ' / ∞' : ' / ' + item.limit}
+                  </span>
+                </div>
+                <div class="bar ${item.exceeded ? 'bad' : item.percentUsed > 80 ? '' : 'good'}" style="margin-top:6px">
+                  <span style="width:${item.isUnlimited ? 2 : item.percentUsed}%"></span>
+                </div>
+                ${item.exceeded ? '<div class="tiny" style="color:var(--red-600)">تجاوزت الحد</div>' : ''}
+              </div>`).join('')}
+          </div>`}
+      </div>
+
+      <div class="card">
+        <div class="card-head"><h3>الخطط المتاحة</h3></div>
+        <div class="plans">
+          ${plans.map((plan) => {
+            const isCurrent = sub && sub.plan && sub.plan.code === plan.code && sub.status === 'active';
+            const limitText = (v, l) => (v === -1 ? 'غير محدود من ' + l : v + ' ' + l);
+            const features = (plan.featuresAr && plan.featuresAr.length) ? plan.featuresAr : [
+              limitText(plan.limits.projects, 'مشروع'),
+              limitText(plan.limits.tenders, 'مناقصة'),
+              limitText(plan.limits.bidsPerMonth, 'عرض سعر شهرياً'),
+              limitText(plan.limits.teamMembers, 'عضو فريق'),
+              limitText(plan.limits.purchaseOrders, 'أمر شراء'),
+            ];
+
+            return `
+              <div class="plan ${plan.badgeAr ? 'featured' : ''}">
+                ${plan.badgeAr ? '<div class="plan-badge">' + S.escapeHtml(plan.badgeAr) + '</div>' : ''}
+                <h3>${S.escapeHtml(plan.nameAr)}</h3>
+                <p class="small muted mb-0">${S.escapeHtml(plan.descriptionAr || '')}</p>
+                <div class="price num">
+                  ${plan.isFree ? 'مجاناً' : S.formatSAR(plan.priceSAR, { decimals: 0 })}
+                  ${plan.isFree ? '' : '<small> / ' + (plan.durationDays >= 365 ? 'سنة' : 'شهر') + '</small>'}
+                </div>
+                <ul>${features.map((f) => '<li>' + S.escapeHtml(f) + '</li>').join('')}</ul>
+                ${isCurrent
+                  ? '<button class="btn ghost block" disabled>خطتك الحالية</button>'
+                  : '<button class="btn ' + (plan.badgeAr ? 'amber' : 'ghost') + ' block" data-request="'
+                    + plan.id + '" data-name="' + S.escapeHtml(plan.nameAr) + '" data-free="'
+                    + plan.isFree + '">اختيار هذه الخطة</button>'}
+              </div>`;
+          }).join('')}
+        </div>
+        <p class="small muted mt-3 mb-0">
+          التفعيل يدوي: بعد اختيار الخطة وتحويل المبلغ، تراجع الإدارة الطلب وتفعّل الاشتراك،
+          وسيصلك إشعار بالبريد الإلكتروني.
+        </p>
+      </div>`;
+
+    // ------------------------------------------------------------ request --
+    body.querySelectorAll('[data-request]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const planId = btn.dataset.request;
+        const planName = btn.dataset.name;
+        const isFree = btn.dataset.free === 'true';
+
+        S.modal({
+          title: 'طلب الاشتراك في ' + planName,
+          bodyHtml: `
+            ${isFree ? '<div class="alert">هذه خطة مجانية. سيتم مراجعة الطلب وتفعيله من الإدارة.</div>' : `
+              <div class="alert">
+                <strong>خطوات الاشتراك:</strong><br>
+                1. حوّل قيمة الخطة إلى حساب المنصة.<br>
+                2. أدخل رقم الحوالة أو مرجع الدفع أدناه.<br>
+                3. تراجع الإدارة الطلب وتفعّل اشتراكك.
+              </div>`}
+            <form id="req-form" novalidate>
+              <div class="field">
+                <label for="pm">طريقة الدفع</label>
+                <select id="pm" name="paymentMethod">
+                  <option value="bank_transfer">تحويل بنكي</option>
+                  <option value="cash">نقداً</option>
+                  <option value="cheque">شيك</option>
+                  <option value="other">أخرى</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="pr">رقم الحوالة / مرجع الدفع</label>
+                <input id="pr" name="paymentReference" maxlength="120" dir="ltr">
+                <div class="help">اختياري، لكنه يسرّع المراجعة.</div>
+                <div class="err"></div>
+              </div>
+              <div class="field">
+                <label for="nt">ملاحظات للإدارة</label>
+                <textarea id="nt" name="notesAr" maxlength="500"></textarea>
+              </div>
+              <button class="btn amber block" type="submit">إرسال الطلب</button>
+            </form>`,
+          onOpen: (mb, close) => {
+            S.onSubmit(mb.querySelector('#req-form'), async (data) => {
+              try {
+                const res = await S.api.post('/api/subscriptions/request',
+                  { planId, ...data }, { silent: true });
+                S.toast(res.message, 'success', 7000);
+                close();
+                load();
+              } catch (err) {
+                if (err.code === 'PENDING_REQUEST_EXISTS') {
+                  mb.querySelector('#req-form').insertAdjacentHTML('beforebegin',
+                    '<div class="alert warn">' + S.escapeHtml(err.message) + '</div>');
+                } else {
+                  S.toast(err.message, 'error', 6000);
+                }
+                throw err;
+              }
+            });
+          },
+        });
+      });
+    });
+
+    // ------------------------------------------------------------- cancel --
+    document.getElementById('cancel-sub')?.addEventListener('click', async () => {
+      const okConfirm = await S.confirmDialog(
+        sub.status === 'pending'
+          ? 'إلغاء طلب الاشتراك؟ يمكنك تقديم طلب جديد لاحقاً.'
+          : 'إلغاء الاشتراك سيوقف وصولك للخدمات المدفوعة. متابعة؟',
+        { danger: true, confirmLabel: 'إلغاء الاشتراك' }
+      );
+      if (!okConfirm) return;
+
+      try {
+        const res = await S.api.post('/api/subscriptions/' + sub.id + '/cancel', {});
+        S.toast(res.message, 'success');
+        load();
+      } catch { /* toast shown */ }
+    });
+  }
+
+  load();
+})();
+</script>
+</body>
+</html>

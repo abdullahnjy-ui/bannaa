@@ -1,0 +1,301 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>أوامر الشراء — منصة البناء الذكي</title>
+<link rel="stylesheet" href="/css/app.css">
+</head>
+<body>
+<div id="app"></div>
+
+<script src="/js/app.js"></script>
+<script>
+(async function () {
+  const S = window.SCP;
+  const session = await S.requireSession();
+  if (!session) return;
+
+  const user = session.user;
+  const isSupplier = user.role === 'supplier';
+
+  const body = await S.mountShell({
+    active: '/purchase-orders.html',
+    user,
+    title: 'أوامر الشراء',
+    subtitle: isSupplier
+      ? 'أوامر الشراء الواردة إليك.'
+      : 'أوامر الشراء الصادرة للموردين ومتابعة الاستلام.',
+    actions: isSupplier ? '' : '<button class="btn amber" id="new-po">+ أمر شراء</button>',
+  });
+
+  body.innerHTML = `
+    <div class="filters">
+      <div class="field">
+        <label for="f-status">الحالة</label>
+        <select id="f-status">
+          <option value="">الكل</option>
+          <option value="draft">مسودة</option>
+          <option value="sent">مُرسل</option>
+          <option value="confirmed">مؤكد</option>
+          <option value="partially_received">مستلم جزئياً</option>
+          <option value="received">مستلم</option>
+          <option value="cancelled">ملغي</option>
+        </select>
+      </div>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>الأمر</th><th>المشروع</th><th>المورّد</th>
+          <th>الإجمالي</th><th>الاستلام</th><th>الحالة</th><th></th></tr></thead>
+        <tbody id="rows">${S.loadingRows(7, 5)}</tbody>
+      </table>
+    </div>
+    <div id="pager"></div>`;
+
+  let page = 1;
+
+  async function load() {
+    const rows = document.getElementById('rows');
+    rows.innerHTML = S.loadingRows(7, 4);
+
+    try {
+      const res = await S.api.get('/api/purchase-orders', {
+        page,
+        limit: 20,
+        status: document.getElementById('f-status').value,
+      });
+      const items = res.data || [];
+
+      rows.innerHTML = items.length === 0
+        ? '<tr><td colspan="7">' + S.emptyState('لا توجد أوامر شراء.', { icon: '🧾' }) + '</td></tr>'
+        : items.map((po) => {
+            const received = (po.items || []).reduce(
+              (sum, i) => sum + Math.min(i.quantityReceived || 0, i.quantity || 0), 0
+            );
+            const totalQty = (po.items || []).reduce((sum, i) => sum + (i.quantity || 0), 0);
+            const pct = totalQty > 0 ? Math.round((received / totalQty) * 100) : 0;
+
+            return `
+              <tr>
+                <td>
+                  <div class="bold num" dir="ltr">${S.escapeHtml(po.code || '')}</div>
+                  <div class="tiny faint">${S.formatDate(po.createdAt)}</div>
+                </td>
+                <td class="small">${S.escapeHtml(po.project?.nameAr || '—')}</td>
+                <td class="small">${S.escapeHtml(po.supplier?.nameAr || '—')}</td>
+                <td class="money bold">${S.formatSAR(po.total)}</td>
+                <td>${S.progressBar(pct)}</td>
+                <td>${S.badge('poStatus', po.status)}</td>
+                <td>
+                  <div class="btn-row">
+                    ${po.status === 'draft' && !isSupplier
+                      ? '<button class="btn ghost sm" data-send="' + po._id + '">إرسال</button>' : ''}
+                    ${po.status === 'sent' && isSupplier
+                      ? '<button class="btn green sm" data-confirm="' + po._id + '">تأكيد</button>' : ''}
+                    ${['confirmed', 'sent', 'partially_received'].includes(po.status) && !isSupplier
+                      ? '<button class="btn ghost sm" data-receive=\'' + JSON.stringify({ id: po._id, items: (po.items || []).map((i) => ({ _id: i._id, d: i.descriptionAr, q: i.quantity, r: i.quantityReceived || 0 })) }).replace(/'/g, '&#39;') + '\'>استلام</button>'
+                      : ''}
+                  </div>
+                </td>
+              </tr>`;
+          }).join('');
+
+      document.getElementById('pager').innerHTML = S.renderPager(res.meta, (next) => {
+        page = next;
+        load();
+      });
+
+      rows.querySelectorAll('[data-send]').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          const okConfirm = await S.confirmDialog('إرسال الأمر للمورّد؟ لن تستطيع تعديل البنود بعد ذلك.');
+          if (!okConfirm) return;
+          try {
+            const r = await S.api.post('/api/purchase-orders/' + btn.dataset.send + '/send', {});
+            S.toast(r.message, 'success');
+            load();
+          } catch { /* toast shown */ }
+        });
+      });
+
+      rows.querySelectorAll('[data-confirm]').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          try {
+            const r = await S.api.post('/api/purchase-orders/' + btn.dataset.confirm + '/confirm', {});
+            S.toast(r.message, 'success');
+            load();
+          } catch { /* toast shown */ }
+        });
+      });
+
+      rows.querySelectorAll('[data-receive]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const info = JSON.parse(btn.dataset.receive);
+          S.modal({
+            title: 'تسجيل الكميات المستلمة',
+            bodyHtml: `
+              <form id="rc-form" novalidate>
+                ${info.items.map((i, idx) => `
+                  <div class="field">
+                    <label for="rc-${idx}">${S.escapeHtml(i.d)}
+                      <span class="faint small">(المطلوب: <span class="num">${i.q}</span>)</span></label>
+                    <input id="rc-${idx}" type="number" min="0" max="${i.q}" step="0.001"
+                      value="${i.r}" data-item="${i._id}">
+                  </div>`).join('')}
+                <button class="btn block" type="submit">حفظ الاستلام</button>
+              </form>`,
+            onOpen: (mb, close) => {
+              mb.querySelector('#rc-form').addEventListener('submit', async (event) => {
+                event.preventDefault();
+                const received = Array.from(mb.querySelectorAll('[data-item]')).map((input) => ({
+                  itemId: input.dataset.item,
+                  quantityReceived: Number(input.value) || 0,
+                }));
+                try {
+                  const r = await S.api.post(
+                    '/api/purchase-orders/' + info.id + '/receive', { received }
+                  );
+                  S.toast(r.message, 'success');
+                  close();
+                  load();
+                } catch { /* toast shown */ }
+              });
+            },
+          });
+        });
+      });
+    } catch {
+      rows.innerHTML = '<tr><td colspan="7" class="center muted">تعذّر تحميل أوامر الشراء.</td></tr>';
+    }
+  }
+
+  document.getElementById('f-status').addEventListener('change', () => { page = 1; load(); });
+
+  // --------------------------------------------------------------- create --
+  document.getElementById('new-po')?.addEventListener('click', async () => {
+    let projects = [];
+    let suppliers = [];
+    try {
+      const [pr, sr] = await Promise.all([
+        S.api.get('/api/projects', { limit: 100 }, { silent: true }),
+        S.api.get('/api/suppliers', { limit: 100 }, { silent: true }),
+      ]);
+      projects = pr.data || [];
+      suppliers = sr.data || [];
+    } catch { /* handled below */ }
+
+    if (projects.length === 0 || suppliers.length === 0) {
+      S.toast('تحتاج إلى مشروع ومورّد واحد على الأقل قبل إنشاء أمر شراء.', 'warn', 6000);
+      return;
+    }
+
+    let units = [];
+    try {
+      const res = await S.api.get('/api/materials/meta/options', null, { silent: true });
+      units = res.data.units || [];
+    } catch { units = ['pcs', 'm3', 'ton', 'bag']; }
+
+    const unitOptions = units.map((u) =>
+      '<option value="' + u + '">' + S.escapeHtml(S.label('unit', u)) + '</option>').join('');
+
+    function itemRow(index) {
+      return `
+        <div class="po-item" style="border:1px solid var(--line);border-radius:8px;padding:12px;margin-bottom:10px">
+          <div class="field">
+            <label>وصف البند <span class="req">*</span></label>
+            <input class="it-desc" maxlength="300" required>
+          </div>
+          <div class="field-row">
+            <div class="field"><label>الوحدة</label><select class="it-unit">${unitOptions}</select></div>
+            <div class="field"><label>الكمية <span class="req">*</span></label>
+              <input class="it-qty" type="number" min="0.001" step="0.001" required></div>
+            <div class="field"><label>سعر الوحدة <span class="req">*</span></label>
+              <input class="it-price" type="number" min="0" step="0.01" required></div>
+          </div>
+          ${index > 0 ? '<button class="btn ghost sm it-remove" type="button">إزالة البند</button>' : ''}
+        </div>`;
+    }
+
+    S.modal({
+      title: 'أمر شراء جديد',
+      bodyHtml: `
+        <form id="po-form" novalidate>
+          <div class="field-row">
+            <div class="field">
+              <label for="p-project">المشروع <span class="req">*</span></label>
+              <select id="p-project" required>
+                ${projects.map((p) => '<option value="' + p._id + '">' + S.escapeHtml(p.nameAr) + '</option>').join('')}
+              </select>
+            </div>
+            <div class="field">
+              <label for="p-supplier">المورّد <span class="req">*</span></label>
+              <select id="p-supplier" required>
+                ${suppliers.map((s) => '<option value="' + s._id + '">' + S.escapeHtml(s.nameAr) + '</option>').join('')}
+              </select>
+            </div>
+          </div>
+          <div class="field">
+            <label for="p-delivery">تاريخ التوريد المتوقع</label>
+            <input id="p-delivery" type="date">
+          </div>
+          <h3 class="mt-2">البنود</h3>
+          <div id="po-items">${itemRow(0)}</div>
+          <button class="btn ghost sm" id="add-item" type="button">+ إضافة بند</button>
+          <div class="alert small mt-2">
+            الإجماليات والضريبة تُحسب في الخادم من البنود، ولا تُؤخذ من المتصفح.
+          </div>
+          <button class="btn amber block mt-2" type="submit">إنشاء أمر الشراء</button>
+        </form>`,
+      onOpen: (mb, close) => {
+        let count = 1;
+        const itemsHost = mb.querySelector('#po-items');
+
+        mb.querySelector('#add-item').addEventListener('click', () => {
+          itemsHost.insertAdjacentHTML('beforeend', itemRow(count));
+          count += 1;
+        });
+
+        itemsHost.addEventListener('click', (e) => {
+          if (e.target.classList.contains('it-remove')) e.target.closest('.po-item').remove();
+        });
+
+        mb.querySelector('#po-form').addEventListener('submit', async (event) => {
+          event.preventDefault();
+
+          const items = Array.from(mb.querySelectorAll('.po-item')).map((row) => ({
+            descriptionAr: row.querySelector('.it-desc').value.trim(),
+            unit: row.querySelector('.it-unit').value,
+            quantity: Number(row.querySelector('.it-qty').value),
+            unitPrice: Number(row.querySelector('.it-price').value),
+          })).filter((i) => i.descriptionAr && i.quantity > 0);
+
+          if (items.length === 0) {
+            S.toast('أضف بنداً واحداً على الأقل بكمية صحيحة.', 'error');
+            return;
+          }
+
+          const payload = {
+            project: mb.querySelector('#p-project').value,
+            supplier: mb.querySelector('#p-supplier').value,
+            items,
+          };
+          const delivery = mb.querySelector('#p-delivery').value;
+          if (delivery) payload.expectedDeliveryDate = delivery;
+
+          try {
+            const res = await S.api.post('/api/purchase-orders', payload);
+            S.toast(res.message, 'success', 6000);
+            if (res.meta?.warning) S.toast(res.meta.warning, 'warn', 8000);
+            close();
+            load();
+          } catch { /* toast shown */ }
+        });
+      },
+    });
+  });
+
+  load();
+})();
+</script>
+</body>
+</html>

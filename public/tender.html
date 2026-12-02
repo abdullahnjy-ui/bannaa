@@ -1,0 +1,525 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>تفاصيل المناقصة — منصة البناء الذكي</title>
+<link rel="stylesheet" href="/css/app.css">
+</head>
+<body>
+<div id="app"></div>
+
+<script src="/js/app.js"></script>
+<script>
+(async function () {
+  const S = window.SCP;
+  const session = await S.requireSession();
+  if (!session) return;
+
+  const user = session.user;
+  const tenderId = S.qs('id');
+
+  if (!tenderId) {
+    document.body.innerHTML = '<div class="content"><div class="alert error">لم يتم تحديد المناقصة.</div>'
+      + '<a class="btn" href="/tenders.html">قائمة المناقصات</a></div>';
+    return;
+  }
+
+  const body = await S.mountShell({
+    active: '/tenders.html',
+    user,
+    title: 'تفاصيل المناقصة',
+    actions: '<a class="btn ghost" href="/tenders.html">← المناقصات</a>',
+  });
+
+  body.innerHTML = '<div class="card"><div class="skeleton" style="height:140px"></div></div>';
+
+  let detail;
+  async function loadDetail() {
+    const res = await S.api.get('/api/tenders/' + tenderId);
+    detail = res.data;
+  }
+
+  try {
+    await loadDetail();
+  } catch (err) {
+    body.innerHTML = '<div class="alert error">' + S.escapeHtml(err.message) + '</div>'
+      + '<a class="btn" href="/tenders.html">قائمة المناقصات</a>';
+    return;
+  }
+
+  function render() {
+    const t = detail.tender;
+    const isOwner = detail.isOwnerSide;
+    const el = detail.eligibility;
+
+    document.querySelector('.page-head h1').textContent = t.titleAr;
+    document.querySelector('.page-head .sub')?.remove();
+    document.querySelector('.page-head h1').insertAdjacentHTML('afterend',
+      '<p class="sub num">' + S.escapeHtml(t.code || '') + ' · '
+      + S.escapeHtml(t.project?.nameAr || '') + '</p>');
+
+    const hours = detail.hoursRemaining;
+
+    body.innerHTML = `
+      <div class="grid cols-4">
+        <div class="stat accent">
+          <div class="label">الحالة</div>
+          <div class="value" style="font-size:19px">${S.escapeHtml(S.label('tenderStatus', t.status))}</div>
+        </div>
+        <div class="stat">
+          <div class="label">آخر موعد للتقديم</div>
+          <div class="value" style="font-size:16px">${S.formatDate(t.submissionDeadline, { withTime: true })}</div>
+          <div class="hint">${hours !== null && hours !== undefined
+            ? (hours > 0 ? 'متبقٍ ' + hours + ' ساعة' : 'انتهى الموعد') : ''}</div>
+        </div>
+        <div class="stat">
+          <div class="label">عدد العروض</div>
+          <div class="value num">${t.bidsCount || 0}</div>
+        </div>
+        <div class="stat">
+          <div class="label">نوع المناقصة</div>
+          <div class="value" style="font-size:19px">${t.type === 'invited' ? 'بالدعوة' : 'مفتوحة'}</div>
+        </div>
+      </div>
+
+      ${isOwner && t.status === 'draft' && detail.publishCheck && !detail.publishCheck.allowed
+        ? '<div class="alert warn mt-2">' + S.escapeHtml(detail.publishCheck.message) + '</div>' : ''}
+
+      ${!isOwner && el && !el.allowed
+        ? '<div class="alert warn mt-2">' + S.escapeHtml(el.message) + '</div>' : ''}
+
+      ${t.status === 'awarded'
+        ? '<div class="alert success mt-2"><strong>تمت الترسية</strong> على '
+          + S.escapeHtml(t.awardedTo?.name || 'أحد المقاولين') + ' بتاريخ ' + S.formatDate(t.awardedAt)
+          + (t.awardNote ? '. ' + S.escapeHtml(t.awardNote) : '.') + '</div>' : ''}
+
+      <div class="grid cols-2 mt-2">
+        <div class="card">
+          <div class="card-head"><h3>نطاق العمل</h3></div>
+          <p style="white-space:pre-wrap;line-height:2">${S.escapeHtml(t.scopeOfWork || '—')}</p>
+          ${t.descriptionAr ? '<hr style="border:0;border-top:1px solid var(--line);margin:14px 0">'
+            + '<p class="small muted" style="white-space:pre-wrap">' + S.escapeHtml(t.descriptionAr) + '</p>' : ''}
+          ${(t.requirementsAr || []).length > 0
+            ? '<div class="mt-2"><div class="bold small mb-0">الشروط والمتطلبات:</div><ul class="small muted">'
+              + t.requirementsAr.map((r) => '<li>' + S.escapeHtml(r) + '</li>').join('') + '</ul></div>' : ''}
+        </div>
+        <div class="card">
+          <div class="card-head"><h3>المعلومات التجارية</h3></div>
+          <div class="table-wrap" style="border:0">
+            <table>
+              <tr><th style="width:45%">مدة التنفيذ المتوقعة</th>
+                <td>${t.expectedDurationDays ? '<span class="num">' + t.expectedDurationDays + '</span> يوم' : '—'}</td></tr>
+              <tr><th>نطاق الميزانية</th><td>${
+                t.budgetRange && t.budgetRange.isPublic && (t.budgetRange.min || t.budgetRange.max)
+                  ? '<span class="money">' + S.formatSAR(t.budgetRange.min || 0, { decimals: 0 })
+                    + ' — ' + S.formatSAR(t.budgetRange.max || 0, { decimals: 0 }) + '</span>'
+                  : '<span class="faint">غير معلن</span>'
+              }</td></tr>
+              <tr><th>درجة التصنيف المطلوبة</th>
+                <td>${t.minClassificationGrade ? 'الدرجة ' + t.minClassificationGrade + ' أو أفضل' : 'بدون شرط'}</td></tr>
+              <tr><th>تاريخ النشر</th><td>${S.formatDate(t.publishedAt)}</td></tr>
+              <tr><th>صاحب المناقصة</th><td>${S.escapeHtml(t.owner?.name || '—')}</td></tr>
+            </table>
+          </div>
+
+          ${isOwner ? renderOwnerActions(t) : renderContractorActions()}
+        </div>
+      </div>
+
+      <div class="card mt-2" id="bids-card">
+        <div class="card-head">
+          <h3>${isOwner ? 'العروض المقدَّمة' : 'عرضي'}</h3>
+          ${isOwner && (t.bidsCount || 0) > 0 ? '<button class="btn ghost sm" id="eval-btn" type="button">تقييم ومقارنة</button>' : ''}
+        </div>
+        <div id="bids-box"><div class="skeleton" style="height:70px"></div></div>
+      </div>`;
+
+    wireOwnerActions();
+    wireContractorActions();
+    loadBids();
+  }
+
+  function renderOwnerActions(t) {
+    const buttons = [];
+    if (t.status === 'draft') {
+      buttons.push('<button class="btn amber" id="publish-btn" type="button">نشر المناقصة</button>');
+    }
+    if (t.status === 'open') {
+      buttons.push('<button class="btn ghost" id="close-btn" type="button">إغلاق التقديم</button>');
+    }
+    if (!['awarded', 'cancelled'].includes(t.status)) {
+      buttons.push('<button class="btn ghost" id="cancel-btn" type="button">إلغاء المناقصة</button>');
+    }
+    return buttons.length ? '<div class="btn-row mt-2">' + buttons.join('') + '</div>' : '';
+  }
+
+  function renderContractorActions() {
+    const el = detail.eligibility;
+    const myBid = detail.myBid;
+
+    if (myBid && myBid.status !== 'withdrawn') {
+      return `<div class="alert success mt-2 mb-0">
+        <strong>عرضك مُقدَّم:</strong> <span class="money">${S.formatSAR(myBid.amountSAR)}</span>
+        خلال <span class="num">${myBid.durationDays}</span> يوم —
+        ${S.escapeHtml(S.label('bidStatus', myBid.status))}
+        ${['submitted', 'shortlisted'].includes(myBid.status)
+          ? '<div class="btn-row mt-1"><button class="btn ghost sm" id="edit-bid" type="button">تعديل العرض</button>'
+            + '<button class="btn ghost sm" id="withdraw-bid" type="button">سحب العرض</button></div>'
+          : ''}
+      </div>`;
+    }
+
+    if (el && el.allowed) {
+      return '<div class="btn-row mt-2"><button class="btn amber" id="bid-btn" type="button">تقديم عرض سعر</button></div>';
+    }
+    return '';
+  }
+
+  // ----------------------------------------------------------- owner wiring --
+  function wireOwnerActions() {
+    document.getElementById('publish-btn')?.addEventListener('click', async () => {
+      const okConfirm = await S.confirmDialog(
+        'بعد النشر لن تستطيع تعديل نطاق العمل أو الميزانية إذا وصلت عروض. هل تريد النشر؟',
+        { confirmLabel: 'نشر' }
+      );
+      if (!okConfirm) return;
+      try {
+        const res = await S.api.post('/api/tenders/' + tenderId + '/publish', {});
+        S.toast(res.message, 'success', 6000);
+        await loadDetail();
+        render();
+      } catch { /* toast shown */ }
+    });
+
+    document.getElementById('close-btn')?.addEventListener('click', async () => {
+      const okConfirm = await S.confirmDialog('إغلاق التقديم سيمنع وصول عروض جديدة. متابعة؟');
+      if (!okConfirm) return;
+      try {
+        const res = await S.api.post('/api/tenders/' + tenderId + '/close', {});
+        S.toast(res.message, 'success');
+        await loadDetail();
+        render();
+      } catch { /* toast shown */ }
+    });
+
+    document.getElementById('cancel-btn')?.addEventListener('click', () => {
+      S.modal({
+        title: 'إلغاء المناقصة',
+        bodyHtml: `
+          <p class="small muted">سيتم إشعار جميع المقاولين الذين قدّموا عروضاً.</p>
+          <form id="cancel-form" novalidate>
+            <div class="field">
+              <label for="cr">سبب الإلغاء</label>
+              <textarea id="cr" name="reasonAr" maxlength="500"></textarea>
+            </div>
+            <button class="btn red block" type="submit">إلغاء المناقصة</button>
+          </form>`,
+        onOpen: (mb, close) => {
+          S.onSubmit(mb.querySelector('#cancel-form'), async (data) => {
+            const res = await S.api.post('/api/tenders/' + tenderId + '/cancel', data);
+            S.toast(res.message, 'success');
+            close();
+            await loadDetail();
+            render();
+          });
+        },
+      });
+    });
+
+    document.getElementById('eval-btn')?.addEventListener('click', openEvaluation);
+  }
+
+  // ------------------------------------------------------ contractor wiring --
+  function wireContractorActions() {
+    document.getElementById('bid-btn')?.addEventListener('click', () => openBidForm());
+
+    document.getElementById('edit-bid')?.addEventListener('click', () =>
+      openBidForm({ edit: true, bid: detail.myBid })
+    );
+
+    document.getElementById('withdraw-bid')?.addEventListener('click', () => {
+      S.modal({
+        title: 'سحب العرض',
+        bodyHtml: `
+          <p class="small muted">يمكنك تقديم عرض جديد بعد السحب ما لم ينتهِ الموعد النهائي.</p>
+          <form id="wd-form" novalidate>
+            <div class="field">
+              <label for="wr">سبب السحب</label>
+              <textarea id="wr" name="reasonAr" maxlength="500"></textarea>
+            </div>
+            <button class="btn red block" type="submit">سحب العرض</button>
+          </form>`,
+        onOpen: (mb, close) => {
+          S.onSubmit(mb.querySelector('#wd-form'), async (data) => {
+            const res = await S.api.post('/api/bids/' + detail.myBid._id + '/withdraw', data);
+            S.toast(res.message, 'success');
+            close();
+            await loadDetail();
+            render();
+          });
+        },
+      });
+    });
+  }
+
+  function openBidForm({ edit = false, bid = null } = {}) {
+    S.modal({
+      title: edit ? 'تعديل العرض' : 'تقديم عرض سعر',
+      bodyHtml: `
+        <form id="bid-form" novalidate>
+          <div class="field">
+            <label for="b-amount">قيمة العرض الإجمالية (ر.س) <span class="req">*</span></label>
+            <input id="b-amount" name="amountSAR" type="number" min="1" step="0.01" required
+              value="${bid ? bid.amountSAR : ''}">
+            <div class="err"></div>
+          </div>
+          <div class="field">
+            <label class="checkbox"><input type="checkbox" name="vatIncluded" ${bid && bid.vatIncluded ? 'checked' : ''}>
+              القيمة شاملة ضريبة القيمة المضافة</label>
+          </div>
+          <div class="field">
+            <label for="b-duration">مدة التنفيذ (يوم) <span class="req">*</span></label>
+            <input id="b-duration" name="durationDays" type="number" min="1" step="1" required
+              value="${bid ? bid.durationDays : ''}">
+            <div class="err"></div>
+          </div>
+          <div class="field-row">
+            <div class="field">
+              <label for="b-warranty">مدة الضمان (شهر)</label>
+              <input id="b-warranty" name="warrantyMonths" type="number" min="0" step="1"
+                value="${bid && bid.warrantyMonths ? bid.warrantyMonths : ''}">
+            </div>
+            <div class="field">
+              <label for="b-start">تاريخ البدء المقترح</label>
+              <input id="b-start" name="proposedStartDate" type="date"
+                value="${bid && bid.proposedStartDate ? String(bid.proposedStartDate).slice(0, 10) : ''}">
+              <div class="err"></div>
+            </div>
+          </div>
+          <div class="field">
+            <label for="b-terms">شروط الدفع</label>
+            <textarea id="b-terms" name="paymentTermsAr" maxlength="1000">${bid ? S.escapeHtml(bid.paymentTermsAr || '') : ''}</textarea>
+          </div>
+          <div class="field">
+            <label for="b-notes">ملاحظات ومرفقات العرض</label>
+            <textarea id="b-notes" name="notesAr" maxlength="5000">${bid ? S.escapeHtml(bid.notesAr || '') : ''}</textarea>
+          </div>
+          <div class="alert small">
+            عرضك يبقى مُغلقاً ولا يراه صاحب المناقصة حتى انتهاء الموعد النهائي.
+          </div>
+          <button class="btn amber block" type="submit">${edit ? 'حفظ التعديلات' : 'تقديم العرض'}</button>
+        </form>`,
+      onOpen: (mb, close) => {
+        S.onSubmit(mb.querySelector('#bid-form'), async (data) => {
+          try {
+            const res = edit
+              ? await S.api.patch('/api/bids/' + bid._id, data, { silent: true })
+              : await S.api.post('/api/tenders/' + tenderId + '/bids', data, { silent: true });
+
+            S.toast(res.message, 'success', 5000);
+            if (res.data?.breakdownWarning) S.toast(res.data.breakdownWarning, 'warn', 7000);
+            close();
+            await loadDetail();
+            render();
+          } catch (err) {
+            if (err.code === 'PLAN_LIMIT_REACHED') {
+              mb.querySelector('#bid-form').insertAdjacentHTML('beforebegin',
+                '<div class="alert warn">' + S.escapeHtml(err.message)
+                + ' <a href="/subscription.html" class="bold">ترقية الخطة</a></div>');
+            } else if (err.code === 'CLASSIFICATION_TOO_LOW') {
+              mb.querySelector('#bid-form').insertAdjacentHTML('beforebegin',
+                '<div class="alert error">' + S.escapeHtml(err.message)
+                + ' <a href="/profile.html" class="bold">تحديث ملف الشركة</a></div>');
+            } else {
+              S.toast(err.message, 'error', 6000);
+            }
+            throw err;
+          }
+        });
+      },
+    });
+  }
+
+  // ------------------------------------------------------------------ bids --
+  async function loadBids() {
+    const box = document.getElementById('bids-box');
+    if (!box) return;
+
+    try {
+      const res = await S.api.get('/api/tenders/' + tenderId + '/bids');
+      const data = res.data;
+
+      if (data.bids.length === 0) {
+        box.innerHTML = S.emptyState(
+          detail.isOwnerSide ? 'لم تصل عروض بعد.' : 'لم تقدّم عرضاً على هذه المناقصة.',
+          { icon: '💼' }
+        );
+        return;
+      }
+
+      if (data.sealed) {
+        box.innerHTML = '<div class="alert">' + S.escapeHtml(data.message) + '</div>'
+          + '<div class="table-wrap"><table><thead><tr><th>المقاول</th><th>تاريخ التقديم</th><th>الحالة</th></tr></thead><tbody>'
+          + data.bids.map((b) => '<tr><td class="bold">' + S.escapeHtml(b.contractor?.name || '—') + '</td>'
+            + '<td class="small">' + S.formatDate(b.submittedAt, { withTime: true }) + '</td>'
+            + '<td>' + S.badge('bidStatus', b.status) + '</td></tr>').join('')
+          + '</tbody></table></div>';
+        return;
+      }
+
+      const canAward = detail.isOwnerSide && !['awarded', 'cancelled'].includes(detail.tender.status);
+
+      box.innerHTML = '<div class="table-wrap"><table><thead><tr>'
+        + '<th>المقاول</th><th>القيمة</th><th>المدة</th><th>الضمان</th><th>الحالة</th><th></th>'
+        + '</tr></thead><tbody>'
+        + data.bids.map((b) => `
+            <tr>
+              <td>
+                <div class="bold">${S.escapeHtml(b.contractor?.name || '—')}</div>
+                <div class="tiny faint">${S.escapeHtml(b.contractor?.companyName || '')}</div>
+              </td>
+              <td class="money bold">${S.formatSAR(b.amountSAR)}
+                ${b.vatIncluded ? '<div class="tiny faint">شامل الضريبة</div>' : ''}</td>
+              <td class="num">${b.durationDays} يوم</td>
+              <td class="num small">${b.warrantyMonths ? b.warrantyMonths + ' شهر' : '—'}</td>
+              <td>${S.badge('bidStatus', b.status)}</td>
+              <td>${canAward && ['submitted', 'shortlisted'].includes(b.status)
+                ? '<div class="btn-row">'
+                  + (b.status === 'submitted'
+                    ? '<button class="btn ghost sm" data-shortlist="' + b._id + '">ترشيح</button>' : '')
+                  + '<button class="btn green sm" data-award="' + b._id + '">ترسية</button></div>'
+                : ''}</td>
+            </tr>
+            ${b.notesAr ? '<tr><td colspan="6" class="small muted" style="background:var(--surface-2)">'
+              + '<strong>ملاحظات:</strong> ' + S.escapeHtml(b.notesAr) + '</td></tr>' : ''}`).join('')
+        + '</tbody></table></div>';
+
+      box.querySelectorAll('[data-award]').forEach((btn) => {
+        btn.addEventListener('click', () => openAward(btn.dataset.award));
+      });
+
+      box.querySelectorAll('[data-shortlist]').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          try {
+            const res = await S.api.post(
+              '/api/tenders/' + tenderId + '/bids/' + btn.dataset.shortlist + '/shortlist', {}
+            );
+            S.toast(res.message, 'success');
+            loadBids();
+          } catch { /* toast shown */ }
+        });
+      });
+    } catch {
+      box.innerHTML = '<p class="muted mb-0">تعذّر تحميل العروض.</p>';
+    }
+  }
+
+  function openAward(bidId) {
+    S.modal({
+      title: 'ترسية المناقصة',
+      bodyHtml: `
+        <div class="alert warn">
+          الترسية إجراء نهائي: سيتم رفض باقي العروض تلقائياً، وربط المقاول بالمشروع،
+          وتحويل المشروع إلى حالة التنفيذ.
+        </div>
+        <form id="award-form" novalidate>
+          <div class="field">
+            <label for="an">ملاحظة الترسية</label>
+            <textarea id="an" name="noteAr" maxlength="1000"
+              placeholder="شروط إضافية، موعد تسليم الموقع، ..."></textarea>
+          </div>
+          <button class="btn green block" type="submit">تأكيد الترسية</button>
+        </form>`,
+      onOpen: (mb, close) => {
+        S.onSubmit(mb.querySelector('#award-form'), async (data) => {
+          const res = await S.api.post('/api/tenders/' + tenderId + '/award', {
+            bidId,
+            noteAr: data.noteAr,
+          });
+          S.toast(res.message, 'success', 7000);
+          close();
+          await loadDetail();
+          render();
+        });
+      },
+    });
+  }
+
+  // ------------------------------------------------------------ evaluation --
+  async function openEvaluation() {
+    S.modal({
+      title: 'تقييم ومقارنة العروض',
+      bodyHtml: `
+        <div class="field-row">
+          <div class="field">
+            <label for="wp">وزن السعر</label>
+            <input id="wp" type="number" min="0" max="1" step="0.1" value="0.7">
+          </div>
+          <div class="field">
+            <label for="wd">وزن المدة</label>
+            <input id="wd" type="number" min="0" max="1" step="0.1" value="0.3">
+          </div>
+        </div>
+        <button class="btn sm ghost" id="recalc" type="button">إعادة الحساب</button>
+        <div id="eval-body" class="mt-2"><div class="skeleton" style="height:120px"></div></div>`,
+      onOpen: (mb) => {
+        async function run() {
+          const host = mb.querySelector('#eval-body');
+          host.innerHTML = '<div class="skeleton" style="height:120px"></div>';
+
+          try {
+            const res = await S.api.get('/api/tenders/' + tenderId + '/evaluation', {
+              weightPrice: mb.querySelector('#wp').value,
+              weightDuration: mb.querySelector('#wd').value,
+            });
+            const d = res.data;
+            const st = d.statistics;
+
+            host.innerHTML = `
+              <div class="grid cols-3 mb-2">
+                <div class="stat"><div class="label">أقل عرض</div>
+                  <div class="value money" style="font-size:17px">${S.formatSAR(st.min, { decimals: 0 })}</div></div>
+                <div class="stat"><div class="label">المتوسط</div>
+                  <div class="value money" style="font-size:17px">${S.formatSAR(st.average, { decimals: 0 })}</div></div>
+                <div class="stat"><div class="label">الفرق بين الأعلى والأقل</div>
+                  <div class="value money" style="font-size:17px">${st.spreadPercent}%</div></div>
+              </div>
+              ${d.outliers.length > 0
+                ? '<div class="alert warn"><strong>عروض منخفضة بشكل غير معتاد:</strong><br>'
+                  + d.outliers.map((o) => S.escapeHtml(o.bid.contractor?.name || '') + ' — أقل من المتوسط بـ '
+                    + o.belowAveragePercent + '%').join('<br>')
+                  + '<br><span class="small">' + S.escapeHtml(d.outliers[0].message) + '</span></div>'
+                : ''}
+              <div class="table-wrap"><table>
+                <thead><tr><th>#</th><th>المقاول</th><th>القيمة</th><th>المدة</th><th>النقاط</th></tr></thead>
+                <tbody>${d.ranking.map((r) => `
+                  <tr ${r.rank === 1 ? 'style="background:var(--green-100)"' : ''}>
+                    <td class="num bold">${r.rank}</td>
+                    <td>${S.escapeHtml(r.bid.contractor?.name || '—')}</td>
+                    <td class="money">${r.bid.amountFormatted}</td>
+                    <td class="num">${r.bid.durationDays} يوم</td>
+                    <td class="num bold">${(r.score * 100).toFixed(1)}</td>
+                  </tr>`).join('')}
+                </tbody>
+              </table></div>
+              <p class="tiny muted mt-2 mb-0">
+                النقاط نسبية: أفضل عرض في كل معيار يحصل على الدرجة الكاملة.
+                الترتيب أداة مساعدة فقط ولا يُلزمك بالترسية على الأول.
+              </p>`;
+          } catch {
+            host.innerHTML = '<p class="muted">تعذّر حساب التقييم.</p>';
+          }
+        }
+
+        mb.querySelector('#recalc').addEventListener('click', run);
+        run();
+      },
+    });
+  }
+
+  render();
+})();
+</script>
+</body>
+</html>
